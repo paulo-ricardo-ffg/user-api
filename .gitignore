@@ -1,0 +1,55 @@
+### Build ###
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+HELP.md
+
+### Segredos e configuração local (nunca versionar) ###
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+.claude/settings.local.json
+.mcp.json
+
+### Cópia local do prompt mestre (a versão oficial é docs/sdd/prompt-mestre.md) ###
+/PROMPT_MESTRE.md
+
+### Arquivos temporários de revisão (diffs salvos pelo orquestrador) ###
+.review/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+### Sistema operacional ###
+Thumbs.db
+.DS_Store
