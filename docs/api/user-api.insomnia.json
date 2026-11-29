@@ -1,0 +1,340 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-11-29T00:00:00.000Z",
+  "__export_source": "user-api (gerado com auxílio da IA)",
+  "resources": [
+    {
+      "_id": "wrk_userapi",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "user-api (Fase 2)",
+      "description": "Requisições da API de funcionários (spec 001). Esta versão NÃO tem autenticação. Ajuste base_url e employee_id no ambiente. Todos os dados são fictícios.",
+      "scope": "collection"
+    },
+    {
+      "_id": "env_userapi_base",
+      "_type": "environment",
+      "parentId": "wrk_userapi",
+      "name": "Base Environment",
+      "data": {
+        "base_url": "http://localhost:8080",
+        "employee_id": "123456789"
+      }
+    },
+    {
+      "_id": "env_userapi_alt",
+      "_type": "environment",
+      "parentId": "env_userapi_base",
+      "name": "Porta alternativa (18080)",
+      "data": {
+        "base_url": "http://localhost:18080"
+      }
+    },
+    {
+      "_id": "fld_post",
+      "_type": "request_group",
+      "parentId": "wrk_userapi",
+      "name": "1. Cadastro (POST /employees)",
+      "description": "Depois do cadastro válido, copie o id da resposta para a variável employee_id do ambiente."
+    },
+    {
+      "_id": "req_post_ok",
+      "_type": "request",
+      "parentId": "fld_post",
+      "name": "201 - cadastrar funcionário",
+      "description": "Esperado: 201, cabeçalho Location /employees/{id} e status ACTIVE. Rodar duas vezes com o mesmo e-mail dá 409.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/employees",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Ana Souza\",\n  \"email\": \"ana.souza@itau-unibanco.com.br\",\n  \"department\": \"Tecnologia\",\n  \"role\": \"TEAM_MEMBER\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_post_409",
+      "_type": "request",
+      "parentId": "fld_post",
+      "name": "409 - e-mail já cadastrado (maiúsculas)",
+      "description": "Execute depois do 201. O e-mail é normalizado (minúsculas), então conflita com o anterior. Esperado: 409 em Problem Details.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/employees",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Ana Souza\",\n  \"email\": \"ANA.SOUZA@itau-unibanco.com.br\",\n  \"department\": \"Tecnologia\",\n  \"role\": \"COORD\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_post_400_fields",
+      "_type": "request",
+      "parentId": "fld_post",
+      "name": "400 - vários campos inválidos",
+      "description": "Nome curto, domínio de e-mail errado, departamento fora da lista e ADMIN como cargo. Esperado: um único 400 com todos os campos em errors.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/employees",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"A\",\n  \"email\": \"ana@gmail.com\",\n  \"department\": \"tecnologia\",\n  \"role\": \"ADMIN\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_post_400_id",
+      "_type": "request",
+      "parentId": "fld_post",
+      "name": "400 - campo id não permitido",
+      "description": "O cliente nunca informa a funcional. Esperado: 400 com errors [{field: id, message: campo não permitido}].",
+      "method": "POST",
+      "url": "{{ _.base_url }}/employees",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"id\": \"123456789\",\n  \"name\": \"Bruno Lima\",\n  \"email\": \"bruno.lima@itau-unibanco.com.br\",\n  \"department\": \"Arquitetura\",\n  \"role\": \"COORD\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_post_400_malformed",
+      "_type": "request",
+      "parentId": "fld_post",
+      "name": "400 - JSON malformado",
+      "description": "Esperado: 400 genérico, sem a mensagem interna do parser.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/employees",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{ \"name\": \"Ana Souza\", "
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_post_400_subdomain",
+      "_type": "request",
+      "parentId": "fld_post",
+      "name": "400 - e-mail de subdomínio",
+      "description": "Só o domínio exato é aceito. Esperado: 400 no campo email.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/employees",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Carla Dias\",\n  \"email\": \"carla@rh.itau-unibanco.com.br\",\n  \"department\": \"Recursos Humanos\",\n  \"role\": \"MANAGER\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "fld_get",
+      "_type": "request_group",
+      "parentId": "wrk_userapi",
+      "name": "2. Listagem (GET /employees)",
+      "description": "Corpo sempre em array. Cabeçalhos: X-Total-Count, X-Page, X-Page-Size e Link."
+    },
+    {
+      "_id": "req_get_default",
+      "_type": "request",
+      "parentId": "fld_get",
+      "name": "200 - ativos (página 0, tamanho 20)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_get_name",
+      "_type": "request",
+      "parentId": "fld_get",
+      "name": "200 - nome contém \"sou\"",
+      "description": "Sem diferenciar maiúsculas e minúsculas.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees?name=sou",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_get_email",
+      "_type": "request",
+      "parentId": "fld_get",
+      "name": "200 - e-mail contém \"ANA\"",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees?email=ANA",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_get_dept_role",
+      "_type": "request",
+      "parentId": "fld_get",
+      "name": "200 - departamento e cargo exatos",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees?department=Tecnologia&role=TEAM_MEMBER",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_get_inactive",
+      "_type": "request",
+      "parentId": "fld_get",
+      "name": "200 - inativos",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees?status=INACTIVE",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_get_paging",
+      "_type": "request",
+      "parentId": "fld_get",
+      "name": "200 - paginação (page=1, size=2)",
+      "description": "Confira o cabeçalho Link (first, prev, next, last).",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees?page=1&size=2",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_get_huge_page",
+      "_type": "request",
+      "parentId": "fld_get",
+      "name": "200 - página muito alta (array vazio)",
+      "description": "Esperado: 200 com [] e X-Total-Count real; nunca 500.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees?page=21474837&size=100",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_get_400_size",
+      "_type": "request",
+      "parentId": "fld_get",
+      "name": "400 - size acima de 100",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees?size=101",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_get_400_role",
+      "_type": "request",
+      "parentId": "fld_get",
+      "name": "400 - cargo inválido (ADMIN)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees?role=ADMIN",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "fld_delete",
+      "_type": "request_group",
+      "parentId": "wrk_userapi",
+      "name": "3. Exclusão lógica (DELETE /employees/{id})",
+      "description": "Usa a variável employee_id do ambiente."
+    },
+    {
+      "_id": "req_delete_ok",
+      "_type": "request",
+      "parentId": "fld_delete",
+      "name": "204 - desativar funcionário",
+      "description": "Esperado: 204. Repetir no mesmo id dá 404 (já inativo).",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/employees/{{ _.employee_id }}",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_delete_404_format",
+      "_type": "request",
+      "parentId": "fld_delete",
+      "name": "404 - funcional com formato inválido",
+      "description": "Formato inválido responde 404 (nunca 400), para não revelar o formato.",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/employees/abc",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "fld_routes",
+      "_type": "request_group",
+      "parentId": "wrk_userapi",
+      "name": "4. Rotas e métodos",
+      "description": "404 para rota inexistente; 405 para método não aceito."
+    },
+    {
+      "_id": "req_get_405",
+      "_type": "request",
+      "parentId": "fld_routes",
+      "name": "405 - GET por id (só DELETE nesta fase)",
+      "description": "Esperado: 405, título Método não permitido e cabeçalho Allow: DELETE. O GET por id chega na Fase 3.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees/{{ _.employee_id }}",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_get_404_route",
+      "_type": "request",
+      "parentId": "fld_routes",
+      "name": "404 - rota inexistente",
+      "method": "GET",
+      "url": "{{ _.base_url }}/inexistente",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "fld_docs",
+      "_type": "request_group",
+      "parentId": "wrk_userapi",
+      "name": "5. Documentação",
+      "description": "Swagger UI no navegador: {{ _.base_url }}/swagger-ui.html"
+    },
+    {
+      "_id": "req_api_docs",
+      "_type": "request",
+      "parentId": "fld_docs",
+      "name": "200 - OpenAPI (JSON)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/v3/api-docs",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    }
+  ]
+}

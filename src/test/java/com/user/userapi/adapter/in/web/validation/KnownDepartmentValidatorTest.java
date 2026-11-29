@@ -70,6 +70,15 @@ class KnownDepartmentValidatorTest {
         verify(departmentQuery).exists(fifty);
     }
 
+    // R001-06 CA-02 (revisão de segurança de 29/11/2026): caractere de controle nunca está na lista;
+    // é recusado sem consultar a porta, porque o PostgreSQL não aceita NUL em texto (geraria 500)
+    @ParameterizedTest
+    @ValueSource(strings = {"Tecnologia\u0000", "\u0000", "Tecno\nlogia", "Tecnologia\t"})
+    void controlCharacterIsInvalidWithoutQuerying(String value) {
+        assertThat(validator.isValid(value, context)).isFalse();
+        verifyNoInteractions(departmentQuery);
+    }
+
     // R001-06 CA-02: o valor é passado exatamente como veio (sem trim, sem mudar maiúsculas/minúsculas)
     @ParameterizedTest
     @ValueSource(strings = {"tecnologia", "Ecommerce", " Tecnologia", "Financeiro"})

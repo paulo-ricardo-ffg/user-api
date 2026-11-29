@@ -22,7 +22,7 @@ Esta é a primeira versão entregável da API: listar, cadastrar e remover (excl
 | R001-09 | `GET /employees` retorna um array simples, com filtros `name`, `email`, `department`, `role` e `status` (padrão `ACTIVE`) | 6.1, D01 |
 | R001-10 | A listagem é paginada por `page` e `size`, com tamanho máximo, ordenação estável e cabeçalhos `X-Total-Count`, `X-Page`, `X-Page-Size` e `Link` | 6.1 |
 | R001-11 | `DELETE /employees/{id}` faz exclusão lógica (situação `INACTIVE`) e retorna 204 | 6.1, D03 |
-| R001-12 | Erros seguem Problem Details (`ProblemDetail`), sem stack trace nem detalhe interno: 400, 404, 409 | 6.3 |
+| R001-12 | Erros seguem Problem Details (`ProblemDetail`), sem stack trace nem detalhe interno: 400, 404, 405, 409 (e 500 genérico) | 6.3 |
 | R001-13 | Persistência em PostgreSQL com Flyway; o Hibernate só valida o schema; sem H2 | 3, D08 |
 | R001-14 | Documentação OpenAPI com Swagger UI | 3, D10 |
 | R001-15 | Execução via Docker (build em múltiplos estágios, usuário sem root) e Docker Compose (aplicação + PostgreSQL); configuração sensível por variáveis de ambiente | 3, 1.4, D11 |

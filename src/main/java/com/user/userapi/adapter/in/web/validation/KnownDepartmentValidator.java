@@ -27,6 +27,11 @@ public class KnownDepartmentValidator implements ConstraintValidator<KnownDepart
         if (value.length() > Department.MAX_LENGTH) {
             return false;
         }
+        // Caractere de controle ({@code \p{Cc}}) nunca está na lista; recusa sem consultar o banco, porque o
+        // PostgreSQL não aceita NUL em texto e a consulta geraria 500 (R001-06 CA-02).
+        if (value.chars().anyMatch(c -> Character.getType(c) == Character.CONTROL)) {
+            return false;
+        }
         return departmentQuery.exists(value);
     }
 }

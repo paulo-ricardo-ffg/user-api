@@ -254,6 +254,26 @@ class UserApiApplicationIT {
         assertThat(listedIds("/employees?email=" + email)).isEmpty();
     }
 
+    // R001-06 CA-02 no banco real (revisão de segurança de 29/11/2026): NUL no filtro de departamento -> 400
+    @ParameterizedTest
+    @ValueSource(strings = {"department=Tecnologia%00", "department=%00"})
+    void departmentFilterWithControlCharacterReturns400EndToEnd(String query) throws Exception {
+        assertBadRequestOn(getRaw("/employees?" + query), "department");
+    }
+
+    // R001-06 CA-02 no banco real (revisão de segurança de 29/11/2026): NUL no departamento do POST -> 400
+    @Test
+    void departmentWithControlCharacterReturns400EndToEnd() throws Exception {
+        String email = "departamento.nul.e2e@itau-unibanco.com.br";
+
+        ResponseEntity<String> response = postEmployee("""
+            {"name": "Ana Souza", "email": "%s", "department": "Tecnologia\\u0000", "role": "COORD"}
+            """.formatted(email));
+
+        assertBadRequestOn(response, "department");
+        assertThat(listedIds("/employees?email=" + email)).isEmpty();
+    }
+
     // R001-09 CA-08 no banco real: %00 ou quebra de linha no filtro de nome/e-mail -> 400, nunca 500
     @ParameterizedTest
     @ValueSource(strings = {"name=%00", "name=Ana%00", "email=%00", "name=Ana%0ASouza"})
