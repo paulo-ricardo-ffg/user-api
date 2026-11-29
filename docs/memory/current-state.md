@@ -3,8 +3,10 @@
 > Atualize ao fim de cada tarefa relevante. Qualquer sessão nova começa lendo este arquivo.
 
 - **Atualizado em:** 29/11/2026
-- **Fase:** 2 — requisitos obrigatórios (spec `001-cadastro-funcionarios`), **aguardando aprovação de fim de fase**
-- **Tarefa atual:** aprovação da Fase 2 e commits de fechamento; depois, início da Fase 3 (spec 002, requirements).
+- **Fase:** 3 — segurança, na branch local `feat/fase-3-seguranca` (merge na `main` só ao fim da fase, com aprovação)
+- **Tarefa atual:** spec `002` (contas e autenticação), implementação a partir da T01 (após o commit da documentação).
+- **Plano da Fase 3 (decisão do usuário em 29/11/2026):** 3 specs: `002` contas e autenticação (login, JWT, refresh rotativo, senhas, bloqueio, primeiro ADMIN); `003` autorização e operações (política, alcance na consulta, GET por id, PATCH, reativação, redefinição, senha temporária no POST); `004` auditoria e perfil `demo` (roteiro no README).
+- **Fase 2 aprovada em 29/11/2026.** Commits de fechamento: `3091665` (tradução dos comentários) e `221f0c0` (finalização).
 
 ## Concluído
 - Fase 0 (diagnóstico) aprovada em 28/11/2026.
@@ -19,8 +21,6 @@
 - Regra nova (29/11/2026, usuário): comentários e Javadoc em português do Brasil (constitution, seção 8).
 
 ## Pendências
-- Commit da tradução dos comentários (no stage, aguardando "sim").
-- Commit de fechamento da Fase 2 (correção do `department`, `scripts/`, README, verification, AI_USAGE, tasks, design, memória), depois da aprovação da fase.
 - Para a Fase 3 (entradas obrigatórias da spec 002): porta da aplicação volta a todas as interfaces só com autenticação ativa; ordem carregar → 404 → 403; alcance dentro da `Specification` (inclusive no atalho de página enorme); unicidade e existência só depois da política; mover `NO_CONTROL_CHARACTERS` para `adapter.in.web.validation`; `GET /employees/{id}` passa a existir (o 405 deixa de valer).
 - Para a Fase 4: configurar o agente do Mockito no `pom.xml`; padronizar 406/415; avaliar `\p{Cf}` no nome e `CHECK` no banco; resposta do Tomcat para `%00` no caminho; limite de corpo, chave JSON duplicada, checksum do wrapper, usuário do banco sem superusuário; meta de cobertura e CI.
 
@@ -40,7 +40,11 @@
 5. Repositório remoto na conta GitHub `paulo-ricardo-ffg`.
 
 ## Próximo passo
-Após a aprovação da Fase 2 e os commits: iniciar a Fase 3 com a skill `sdd-feature` (spec `002`, requirements pelo `spec-analyst`, a partir das seções 5 e 6 do prompt mestre), e parar para aprovação.
+Spec `002`: commit da documentação (com aprovação) e implementação T01–T29 (`tasks.md`). Conferir na documentação oficial os itens marcados "conferir" no design antes de usá-los.
+- Design, tasks (T01–T29) e ADR 0002 aprovados em 29/11/2026. Dúvida 1 do design = A (negação por padrão: rota inexistente sem token → 401); R001-12 CA-03 ajustado com "com autenticação válida".
+- Requirements da 002 aprovados em 29/11/2026: 27 requisitos, 107 critérios, 14 dúvidas respondidas pelo usuário (respondidas direto ao `spec-analyst` e confirmadas ao orquestrador). Destaques: JWT com chave assimétrica (RSA/EC, privada em variável de ambiente); sem migração de dados (os 2 registros de sandbox ficam sem conta); qualquer bloqueio revoga todas as sessões; refresh durante troca obrigatória dá 403; até a 003 só o ADMIN faz login.
+- Recriar o volume do Compose (sandbox) é ação destrutiva: pedir aprovação na hora.
+- Requirements da 002 e esta memória ainda não foram commitados (branch `feat/fase-3-seguranca`).
 
 ## Cronograma
 | Até | Meta |
