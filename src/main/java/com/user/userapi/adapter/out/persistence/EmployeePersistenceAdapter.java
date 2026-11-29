@@ -1,0 +1,101 @@
+package com.user.userapi.adapter.out.persistence;
+
+import com.user.userapi.application.employee.EmailAlreadyInUseException;
+import com.user.userapi.application.employee.EmployeeConcurrentUpdateException;
+import com.user.userapi.application.employee.EmployeeIdAlreadyExistsException;
+import com.user.userapi.application.employee.EmployeeSearchCriteria;
+import com.user.userapi.application.employee.PageQuery;
+import com.user.userapi.application.employee.PageResult;
+import com.user.userapi.application.employee.port.out.EmployeeRepository;
+import com.user.userapi.domain.employee.Email;
+import com.user.userapi.domain.employee.Employee;
+import com.user.userapi.domain.employee.EmployeeId;
+import java.util.Objects;
+import java.util.Optional;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Component;
+
+/**
+ * {@link EmployeeRepository} backed by Spring Data JPA. Each call runs in the repository's own transaction;
+ * consistency relies on the database constraints and on the {@code @Version} column.
+ */
+@Component
+public class EmployeePersistenceAdapter implements EmployeeRepository {
+
+    static final String EMAIL_UNIQUE_CONSTRAINT = "uk_employees_email";
+    static final String PRIMARY_KEY_CONSTRAINT = "pk_employees";
+    static final Sort SORT_BY_NAME_THEN_ID = Sort.by(Sort.Direction.ASC, "name").and(Sort.by(Sort.Direction.ASC, "id"));
+
+    private final EmployeeJpaRepository repository;
+    private final EmployeeJpaMapper mapper;
+
+    public EmployeePersistenceAdapter(EmployeeJpaRepository repository, EmployeeJpaMapper mapper) {
+        this.repository = Objects.requireNonNull(repository, "repository");
+        this.mapper = Objects.requireNonNull(mapper, "mapper");
+    }
+
+    @Override
+    public boolean existsById(EmployeeId id) {
+        return repository.existsById(id.value());
+    }
+
+    @Override
+    public boolean existsByEmail(Email email) {
+        return repository.existsByEmail(email.value());
+    }
+
+    @Override
+    public Optional<Employee> findById(EmployeeId id) {
+        return repository.findById(id.value()).map(mapper::toDomain);
+    }
+
+    @Override
+    public Employee saveNew(Employee employee) {
+        try {
+            return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(employee)));
+        } catch (DataIntegrityViolationException violation) {
+            String constraint = constraintName(violation);
+            if (EMAIL_UNIQUE_CONSTRAINT.equalsIgnoreCase(constraint)) {
+                throw new EmailAlreadyInUseException();
+            }
+            if (PRIMARY_KEY_CONSTRAINT.equalsIgnoreCase(constraint)) {
+                throw new EmployeeIdAlreadyExistsException();
+            }
+            throw violation;
+        }
+    }
+
+    @Override
+    public Employee update(Employee employee) {
+        try {
+            return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(employee)));
+        } catch (OptimisticLockingFailureException collision) {
+            throw new EmployeeConcurrentUpdateException();
+        }
+    }
+
+    @Override
+    public PageResult<Employee> search(EmployeeSearchCriteria criteria, PageQuery page) {
+        PageRequest pageRequest = PageRequest.of(page.page(), page.size(), SORT_BY_NAME_THEN_ID);
+        Page<EmployeeJpaEntity> result = repository.findAll(EmployeeSpecifications.matching(criteria), pageRequest);
+        return new PageResult<>(result.getContent().stream().map(mapper::toDomain).toList(),
+            result.getTotalElements(), page.page(), page.size());
+    }
+
+    /** Name of the violated constraint reported by Hibernate, or {@code null} when unknown. */
+    private static String constraintName(DataIntegrityViolationException violation) {
+        Throwable cause = violation;
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException hibernateViolation) {
+                return hibernateViolation.getConstraintName();
+            }
+            cause = cause.getCause() == cause ? null : cause.getCause();
+        }
+        return null;
+    }
+}

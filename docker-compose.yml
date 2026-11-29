@@ -2,15 +2,15 @@
 # Interpolação: https://docs.docker.com/reference/compose-file/interpolation/
 services:
   db:
-    # Linha 18 suportada até 14/11/2030 (postgresql.org/support/versioning); tag conferida no Docker Hub em 28/11/2026.
-    image: postgres:18-alpine
+    # Linha 17: a mais nova suportada pelo Flyway do Boot 3.5.16; suporte do PostgreSQL até 08/11/2029. Tag conferida em 29/11/2026.
+    image: postgres:17-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-user_api}
       POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER no .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
     volumes:
-      # A partir do PostgreSQL 18 o volume da imagem oficial é /var/lib/postgresql (não mais .../data).
-      - db-data:/var/lib/postgresql
+      # Até o PostgreSQL 17 os dados ficam em /var/lib/postgresql/data (na 18 o caminho mudou).
+      - db-data:/var/lib/postgresql/data
     ports:
       # Só na interface local do host: o banco não fica exposto na rede.
       - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"

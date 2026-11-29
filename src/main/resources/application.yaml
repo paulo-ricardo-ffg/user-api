@@ -1,3 +1,21 @@
 spring:
   application:
     name: user-api
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/user_api}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      data-source-properties:
+        # Driver sem o detalhe do erro (ex.: "Key (email)=(...)"), para não gravar dados pessoais em log.
+        logServerErrorDetail: false
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+app:
+  employee:
+    email-domain: ${APP_EMPLOYEE_EMAIL_DOMAIN:itau-unibanco.com.br}
