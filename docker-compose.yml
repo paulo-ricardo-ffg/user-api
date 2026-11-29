@@ -1,0 +1,39 @@
+# Aplicação + PostgreSQL (R001-15). Variáveis vêm do .env (modelo em .env.example).
+# Interpolação: https://docs.docker.com/reference/compose-file/interpolation/
+services:
+  db:
+    # Linha 18 suportada até 14/11/2030 (postgresql.org/support/versioning); tag conferida no Docker Hub em 28/11/2026.
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-user_api}
+      POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER no .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    volumes:
+      # A partir do PostgreSQL 18 o volume da imagem oficial é /var/lib/postgresql (não mais .../data).
+      - db-data:/var/lib/postgresql
+    ports:
+      # Só na interface local do host: o banco não fica exposto na rede.
+      - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
+    healthcheck:
+      # $$ evita a interpolação do Compose: o shell do container usa as próprias variáveis.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-user_api}
+      DB_USERNAME: ${POSTGRES_USER:?defina POSTGRES_USER no .env}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      APP_EMPLOYEE_EMAIL_DOMAIN: ${APP_EMPLOYEE_EMAIL_DOMAIN:-itau-unibanco.com.br}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+
+volumes:
+  db-data:

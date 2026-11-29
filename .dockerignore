@@ -1,0 +1,35 @@
+# O build precisa apenas de: mvnw, .mvn/, pom.xml e src/.
+target/
+.git/
+.github/
+.githooks/
+.claude/
+.review/
+docs/
+*.md
+
+# Segredos e configuração local
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+.mcp.json
+
+# IDEs e sistema operacional
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+.factorypath
+Thumbs.db
+.DS_Store
+
+# Arquivos do próprio Docker e do wrapper do Windows (não usados no build Linux)
+Dockerfile
+.dockerignore
+docker-compose*.yml
+mvnw.cmd
