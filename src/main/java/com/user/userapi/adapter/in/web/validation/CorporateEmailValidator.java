@@ -7,10 +7,10 @@ import java.util.Objects;
 import org.springframework.beans.factory.annotation.Value;
 
 /**
- * Delegates to {@link Email#isAcceptable}, so the e-mail rule exists in a single place (the domain).
+ * Delega para {@link Email#isAcceptable}, para que a regra do e-mail exista num só lugar (o domínio).
  *
- * <p>Instantiated by Spring's constraint validator factory, which injects the configured domain. The value
- * is read with {@code @Value} because adapters must not depend on {@code infrastructure} (ArchUnit rule).
+ * <p>Instanciado pela fábrica de validadores de restrição do Spring, que injeta o domínio configurado. O valor
+ * é lido com {@code @Value} porque adaptadores não podem depender de {@code infrastructure} (regra do ArchUnit).
  */
 public class CorporateEmailValidator implements ConstraintValidator<CorporateEmail, String> {
 

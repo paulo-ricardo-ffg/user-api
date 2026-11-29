@@ -18,7 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
- * T16: {@code @KnownDepartment} asks the application port whether the name is in the list.
+ * T16: {@code @KnownDepartment} pergunta à porta da aplicação se o nome está na lista.
  */
 @ExtendWith(MockitoExtension.class)
 class KnownDepartmentValidatorTest {
@@ -35,7 +35,7 @@ class KnownDepartmentValidatorTest {
         validator = new KnownDepartmentValidator(departmentQuery);
     }
 
-    // Design: null or blank is valid here (@NotBlank reports it; in GET it means "no filter")
+    // Design: null ou vazio é válido aqui (o @NotBlank informa; no GET significa "sem filtro")
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -52,7 +52,7 @@ class KnownDepartmentValidatorTest {
         assertThat(validator.isValid("Recursos Humanos", context)).isTrue();
     }
 
-    // R001-06 CA-04: more than 50 characters is invalid without querying the database
+    // R001-06 CA-04: mais de 50 caracteres é inválido sem consultar o banco
     @ParameterizedTest
     @ValueSource(ints = {51, 100, 1000})
     void moreThanFiftyCharactersIsInvalidWithoutQuerying(int length) {
@@ -60,7 +60,7 @@ class KnownDepartmentValidatorTest {
         verifyNoInteractions(departmentQuery);
     }
 
-    // R001-06 CA-04: exactly 50 characters is still asked to the port (the limit is inclusive)
+    // R001-06 CA-04: exatamente 50 caracteres ainda é consultado na porta (o limite é inclusivo)
     @Test
     void fiftyCharactersIsStillAskedToThePort() {
         String fifty = "T".repeat(50);
@@ -70,7 +70,7 @@ class KnownDepartmentValidatorTest {
         verify(departmentQuery).exists(fifty);
     }
 
-    // R001-06 CA-02: the value is passed exactly as given (no trim, no case change)
+    // R001-06 CA-02: o valor é passado exatamente como veio (sem trim, sem mudar maiúsculas/minúsculas)
     @ParameterizedTest
     @ValueSource(strings = {"tecnologia", "Ecommerce", " Tecnologia", "Financeiro"})
     void unknownOrMisspelledDepartmentIsInvalid(String value) {

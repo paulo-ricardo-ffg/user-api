@@ -12,10 +12,10 @@ import jakarta.persistence.Version;
 import java.time.Instant;
 
 /**
- * JPA representation of the {@code employees} table. Never leaves the persistence adapter.
+ * Representação JPA da tabela {@code employees}. Nunca sai do adaptador de persistência.
  *
- * <p>{@code version} is a wrapper type: {@code null} marks a new entity, so Spring Data calls
- * {@code persist} (insert) instead of {@code merge}.
+ * <p>{@code version} é um tipo wrapper: {@code null} indica entidade nova, então o Spring Data chama
+ * {@code persist} (insert) em vez de {@code merge}.
  */
 @Entity
 @Table(name = "employees")
@@ -52,7 +52,7 @@ public class EmployeeJpaEntity {
     @Column(name = "version", nullable = false)
     private Long version;
 
-    /** Required by JPA. */
+    /** Exigido pelo JPA. */
     protected EmployeeJpaEntity() {
     }
 

@@ -9,11 +9,11 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * T16: the compact constructor strips name and e-mail before validation; department is kept as given.
+ * T16: o construtor compacto aplica strip em nome e e-mail antes da validação; o departamento fica como veio.
  */
 class CreateEmployeeRequestTest {
 
-    // R001-03 CA-03, R001-04 CA-02, R001-06 CA-02 (department matches exactly, so it is not trimmed)
+    // R001-03 CA-03, R001-04 CA-02, R001-06 CA-02 (o departamento é comparado exatamente, então não sofre trim)
     @Test
     void stripsNameAndEmail() {
         CreateEmployeeRequest request = new CreateEmployeeRequest(
@@ -25,7 +25,7 @@ class CreateEmployeeRequestTest {
         assertThat(request.role()).isEqualTo("TEAM_MEMBER");
     }
 
-    // R001-03 CA-02: the size check sees the stripped value (" A " has length 1 after strip)
+    // R001-03 CA-02: a checagem de tamanho vê o valor após o strip (" A " tem tamanho 1 após o strip)
     @Test
     void strippedNameIsWhatValidationSees() {
         CreateEmployeeRequest request = new CreateEmployeeRequest(" A ", "a@itau-unibanco.com.br", "Tecnologia", "COORD");
@@ -33,7 +33,7 @@ class CreateEmployeeRequestTest {
         assertThat(request.name()).isEqualTo("A");
     }
 
-    // R001-07 CA-01/CA-02 (design, correção 8): the @Pattern of role lists exactly the values of Role
+    // R001-07 CA-01/CA-02 (design, correção 8): o @Pattern de role lista exatamente os valores de Role
     @Test
     void rolePatternMatchesRoleValues() throws NoSuchFieldException {
         Pattern pattern = CreateEmployeeRequest.class.getDeclaredField("role").getAnnotation(Pattern.class);
@@ -44,7 +44,7 @@ class CreateEmployeeRequestTest {
         assertThat(options).containsExactlyInAnyOrderElementsOf(roles);
     }
 
-    // Design: stripping is null-safe (@NotBlank reports the missing value)
+    // Design: o strip é seguro para null (@NotBlank informa o valor ausente)
     @Test
     void keepsNullValues() {
         CreateEmployeeRequest request = new CreateEmployeeRequest(null, null, null, null);

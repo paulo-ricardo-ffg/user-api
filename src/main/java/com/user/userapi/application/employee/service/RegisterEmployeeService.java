@@ -45,7 +45,7 @@ public class RegisterEmployeeService implements RegisterEmployeeUseCase {
         if (!departmentRepository.existsByName(department.name())) {
             throw new InvalidEmployeeDataException("department", "Departamento não permitido.");
         }
-        // Phase 3: the authorization check goes here, before revealing that the e-mail is taken.
+        // Fase 3: a verificação de autorização entra aqui, antes de revelar que o e-mail já está em uso.
         if (employeeRepository.existsByEmail(email)) {
             throw new EmailAlreadyInUseException();
         }
@@ -60,7 +60,7 @@ public class RegisterEmployeeService implements RegisterEmployeeUseCase {
             try {
                 return employeeRepository.saveNew(employee);
             } catch (EmployeeIdAlreadyExistsException collision) {
-                // id taken by a concurrent registration: counts as an attempt, try another id
+                // id ocupado por um cadastro concorrente: conta como tentativa; tenta outro id
             }
         }
         throw new EmployeeIdGenerationException();

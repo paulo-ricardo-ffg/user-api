@@ -39,14 +39,14 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * T23: persistence adapter against a real PostgreSQL (Testcontainers) with the Flyway migration V1.
+ * T23: adaptador de persistência contra um PostgreSQL real (Testcontainers) com a migration V1 do Flyway.
  *
- * <p>{@code @DataJpaTest} wraps each test in a rolled back transaction. That does not work here: the
- * concurrency and optimistic locking tests need independent, committed transactions, and in PostgreSQL a
- * constraint violation aborts the surrounding transaction. So the test transaction is disabled with
- * {@code NOT_SUPPORTED} (each repository call runs in its own transaction, as in production) and the
- * {@code employees} table is cleaned before each test. The {@code departments} rows come from the migration
- * and are never touched.
+ * <p>{@code @DataJpaTest} envolve cada teste numa transação desfeita no fim. Isso não funciona aqui: os
+ * testes de concorrência e de bloqueio otimista precisam de transações independentes e confirmadas, e no
+ * PostgreSQL uma violação de constraint aborta a transação em volta. Por isso a transação do teste é desativada com
+ * {@code NOT_SUPPORTED} (cada chamada ao repositório roda na própria transação, como em produção) e a
+ * tabela {@code employees} é limpa antes de cada teste. As linhas de {@code departments} vêm da migration
+ * e nunca são alteradas.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -94,7 +94,7 @@ class EmployeePersistenceAdapterIT {
         return result.items().stream().map(e -> e.id().value()).toList();
     }
 
-    // R001-06 CA-03: the freshly migrated table has exactly the four departments
+    // R001-06 CA-03: a tabela recém-migrada tem exatamente os quatro departamentos
     @Test
     void departmentsHaveExactlyFourItems() {
         assertThat(departmentJpaRepository.count()).isEqualTo(4);
@@ -104,7 +104,7 @@ class EmployeePersistenceAdapterIT {
         assertThat(departmentAdapter.existsByName("Ecommerce")).isFalse();
     }
 
-    // R001-08 CA-01, R001-13: insert and read back with a version assigned by the database
+    // R001-08 CA-01, R001-13: insere e lê de volta com a version atribuída pelo banco
     @Test
     void savesAndFindsEmployee() {
         Employee saved = adapter.saveNew(
@@ -124,7 +124,7 @@ class EmployeePersistenceAdapterIT {
         assertThat(adapter.existsById(EmployeeId.of("987654321"))).isFalse();
     }
 
-    // R001-05 CA-01, CA-03: the unique constraint rejects a second active employee with the same e-mail
+    // R001-05 CA-01, CA-03: a constraint unique rejeita um segundo funcionário ativo com o mesmo e-mail
     @Test
     void duplicateEmailOfActiveIsRejected() {
         adapter.saveNew(employee("123456789", "Ana Souza", "ana@itau-unibanco.com.br", "Tecnologia", Role.COORD));
@@ -135,7 +135,7 @@ class EmployeePersistenceAdapterIT {
         assertThat(employeeJpaRepository.count()).isEqualTo(1);
     }
 
-    // R001-05 CA-02: the e-mail of an inactive employee stays taken
+    // R001-05 CA-02: o e-mail de um funcionário inativo continua ocupado
     @Test
     void duplicateEmailOfInactiveIsRejected() {
         saveDeactivated(employee("123456789", "Ana Souza", "ana@itau-unibanco.com.br", "Tecnologia", Role.COORD));
@@ -146,7 +146,7 @@ class EmployeePersistenceAdapterIT {
         assertThat(employeeJpaRepository.count()).isEqualTo(1);
     }
 
-    // R001-05 CA-03: two simultaneous registrations with the same e-mail -> one saved, the other rejected
+    // R001-05 CA-03: dois cadastros simultâneos com o mesmo e-mail -> um salvo, o outro rejeitado
     @Test
     void concurrentSameEmailSavesOnlyOne() throws Exception {
         CountDownLatch start = new CountDownLatch(1);
@@ -186,7 +186,7 @@ class EmployeePersistenceAdapterIT {
         }
     }
 
-    // R001-02 CA-02: a primary key collision on insert is reported to the retry loop
+    // R001-02 CA-02: colisão de chave primária no insert é informada ao laço de novas tentativas
     @Test
     void primaryKeyCollisionIsReported() {
         adapter.saveNew(employee("123456789", "Ana Souza", "ana@itau-unibanco.com.br", "Tecnologia", Role.COORD));
@@ -198,7 +198,7 @@ class EmployeePersistenceAdapterIT {
         assertThat(kept.name()).isEqualTo("Ana Souza");
     }
 
-    // R001-11 CA-05: two copies of the same record; the second update collides with the version
+    // R001-11 CA-05: duas cópias do mesmo registro; a segunda atualização colide na version
     @Test
     void staleVersionUpdateIsRejected() {
         adapter.saveNew(employee("123456789", "Ana Souza", "ana@itau-unibanco.com.br", "Tecnologia", Role.COORD));
@@ -216,7 +216,7 @@ class EmployeePersistenceAdapterIT {
         assertThat(stored.updatedAt()).isEqualTo(NOW.plusSeconds(60));
     }
 
-    // R001-11 CA-04: logical deletion keeps the row (the id is never reused)
+    // R001-11 CA-04: a exclusão lógica mantém a linha (o id nunca é reutilizado)
     @Test
     void deactivateKeepsRow() {
         Employee saved = adapter.saveNew(
@@ -253,7 +253,7 @@ class EmployeePersistenceAdapterIT {
             Role.TEAM_MEMBER));
     }
 
-    // R001-09 CA-03, CA-04: "contains" filters without case on name and e-mail (active by default)
+    // R001-09 CA-03, CA-04: filtros "contém" sem diferenciar maiúsculas em nome e e-mail (ativos por padrão)
     @Test
     void containsFiltersIgnoreCase() {
         saveSearchFixture();
@@ -269,7 +269,7 @@ class EmployeePersistenceAdapterIT {
         assertThat(byEmail.totalElements()).isEqualTo(2);
     }
 
-    // Design: LIKE wildcards in the filter are literal (escape of %, _ and \)
+    // Design: curingas do LIKE no filtro são literais (escape de %, _ e \)
     @Test
     void likeWildcardsInFilterAreLiteral() {
         saveSearchFixture();
@@ -289,7 +289,7 @@ class EmployeePersistenceAdapterIT {
         assertThat(ids(literalUnderscore)).containsExactly("100000006");
     }
 
-    // R001-09 CA-05, CA-06, R001-10 CA-05: exact filters combine with AND; the total counts only filtered rows
+    // R001-09 CA-05, CA-06, R001-10 CA-05: filtros exatos se combinam com AND; o total conta só linhas filtradas
     @Test
     void filtersCombineAndCountOnlyFiltered() {
         saveSearchFixture();
@@ -321,7 +321,7 @@ class EmployeePersistenceAdapterIT {
         assertThat(none.totalElements()).isZero();
     }
 
-    // R001-10 CA-06: a page whose offset passes Integer.MAX_VALUE -> empty page with the real total, no exception
+    // R001-10 CA-06: página cujo offset passa de Integer.MAX_VALUE -> página vazia com o total real, sem exceção
     @Test
     void hugePageReturnsEmptyResultWithRealTotal() {
         saveSearchFixture();
@@ -339,7 +339,7 @@ class EmployeePersistenceAdapterIT {
         assertThat(maxPage.page()).isEqualTo(Integer.MAX_VALUE);
     }
 
-    // R001-10 CA-06: an ordinary page beyond the last one (offset within int) keeps working
+    // R001-10 CA-06: uma página comum além da última (offset dentro de int) continua funcionando
     @Test
     void pageBeyondLastReturnsEmptyResultWithRealTotal() {
         saveSearchFixture();
@@ -351,7 +351,7 @@ class EmployeePersistenceAdapterIT {
         assertThat(beyond.totalElements()).isEqualTo(2);
     }
 
-    // R001-10 CA-04: repeated names are ordered by id, always in the same order, across pages
+    // R001-10 CA-04: nomes repetidos são ordenados por id, sempre na mesma ordem, entre páginas
     @Test
     void sortsByNameThenIdWithRepeatedNames() {
         adapter.saveNew(employee("300000000", "Maria Silva", "maria3@itau-unibanco.com.br", "Tecnologia", Role.COORD));

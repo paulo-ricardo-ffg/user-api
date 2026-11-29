@@ -1,7 +1,7 @@
 package com.user.userapi.application.employee;
 
 /**
- * The employee was changed by another operation between reading and saving (optimistic locking).
+ * O funcionário foi alterado por outra operação entre a leitura e a gravação (concorrência otimista).
  */
 public class EmployeeConcurrentUpdateException extends RuntimeException {
 

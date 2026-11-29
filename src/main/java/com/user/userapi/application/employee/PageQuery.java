@@ -1,7 +1,7 @@
 package com.user.userapi.application.employee;
 
 /**
- * Requested page (zero based) and page size (1 to 100).
+ * Página pedida (a partir de zero) e tamanho da página (de 1 a 100).
  */
 public record PageQuery(int page, int size) {
 

@@ -12,5 +12,6 @@ paths:
 - Entidades JPA ficam em `adapter.out.persistence` e são convertidas por mapeadores. Nunca exponha entidade JPA na API.
 - A política de autorização é um componente puro do domínio. Nada de verificação de cargo espalhada em controllers.
 - Bean Validation protege a entrada (DTOs); o domínio protege as próprias invariantes.
+- Comentários e Javadoc em português do Brasil, inclusive nos testes; identificadores continuam em inglês.
 - Toda dependência nova exige justificativa de uma linha no `design.md` da spec.
 - Depois de mudar código, rode `.\mvnw.cmd verify` e mostre o resultado.

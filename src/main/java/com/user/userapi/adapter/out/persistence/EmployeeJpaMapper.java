@@ -7,8 +7,8 @@ import com.user.userapi.domain.employee.EmployeeId;
 import org.springframework.stereotype.Component;
 
 /**
- * Converts between the domain aggregate and the JPA entity. Rebuilding goes through
- * {@link Employee#restore}, so the domain invariants are checked again on read.
+ * Converte entre o agregado do domínio e a entidade JPA. A reconstrução passa por
+ * {@link Employee#restore}, então as invariantes do domínio são verificadas de novo na leitura.
  */
 @Component
 public class EmployeeJpaMapper {

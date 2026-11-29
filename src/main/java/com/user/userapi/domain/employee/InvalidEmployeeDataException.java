@@ -1,7 +1,7 @@
 package com.user.userapi.domain.employee;
 
 /**
- * An employee attribute violates an invariant. Carries the name of the offending field.
+ * Um atributo do funcionário viola uma invariante. Leva o nome do campo com problema.
  */
 public class InvalidEmployeeDataException extends DomainException {
 

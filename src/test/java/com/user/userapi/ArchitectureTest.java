@@ -9,8 +9,8 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
 /**
- * Hexagonal architecture rules (constitution, section 3; design 001, "Estratégia de testes").
- * R001-01 CA-04: domain does not depend on Spring, JPA, HTTP nor Jackson.
+ * Regras da arquitetura hexagonal (constituição, seção 3; design 001, "Estratégia de testes").
+ * R001-01 CA-04: o domínio não depende de Spring, JPA, HTTP nem Jackson.
  */
 @AnalyzeClasses(packages = "com.user.userapi", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {

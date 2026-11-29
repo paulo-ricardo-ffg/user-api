@@ -34,7 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * T15: global error handling with Problem Details and no internal detail (R001-12).
+ * T15: tratamento global de erros com Problem Details e sem detalhe interno (R001-12).
  */
 @WebMvcTest(EmployeeController.class)
 @TestPropertySource(properties = "app.employee.email-domain=itau-unibanco.com.br")
@@ -72,11 +72,11 @@ class ApiExceptionHandlerTest {
             new DataIntegrityViolationException(
                 "could not execute statement [insert into employees (id) values (?)]; constraint [ck_employees_role]"),
             new NullPointerException("Cannot invoke \"com.user.userapi.domain.employee.Employee.id()\""),
-            // escaped from the retry loop: must not reveal anything (design: "se escapar, 500")
+            // escapou do laço de novas tentativas: não pode revelar nada (design: "se escapar, 500")
             new EmployeeIdAlreadyExistsException());
     }
 
-    // R001-12 CA-01: any unexpected error -> generic 500, no SQL, class name or internal message
+    // R001-12 CA-01: qualquer erro inesperado -> 500 genérico, sem SQL, nome de classe ou mensagem interna
     @ParameterizedTest
     @MethodSource("unexpectedErrors")
     void unexpectedErrorReturnsGeneric500WithoutInternals(RuntimeException error) throws Exception {
@@ -91,7 +91,7 @@ class ApiExceptionHandlerTest {
             .andExpect(jsonPath("$.exception").doesNotExist());
     }
 
-    // R001-12 CA-01: the generic 500 also applies to the POST flow
+    // R001-12 CA-01: o 500 genérico também vale para o fluxo do POST
     @Test
     void unexpectedErrorOnPostReturnsGeneric500() throws Exception {
         when(registerEmployeeUseCase.register(any())).thenThrow(new IllegalStateException("database is down"));
@@ -123,7 +123,7 @@ class ApiExceptionHandlerTest {
         result.andExpect(jsonPath("$.errors").doesNotExist());
     }
 
-    // R001-08 CA-03, R001-12 CA-01: malformed JSON -> generic 400 without the Jackson message
+    // R001-08 CA-03, R001-12 CA-01: JSON malformado -> 400 genérico sem a mensagem do Jackson
     @Test
     void malformedJsonIsGeneric400() throws Exception {
         ResultActions result = mockMvc.perform(post("/employees").contentType(MediaType.APPLICATION_JSON)

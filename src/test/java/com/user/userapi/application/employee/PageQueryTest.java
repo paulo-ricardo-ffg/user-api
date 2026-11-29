@@ -8,7 +8,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class PageQueryTest {
 
-    // R001-10 CA-01, CA-03: page >= 0, size between 1 and 100 (inclusive)
+    // R001-10 CA-01, CA-03: page >= 0, size entre 1 e 100 (inclusive)
     @ParameterizedTest
     @CsvSource({"0, 1", "0, 20", "0, 100", "5, 50"})
     void acceptsValidPageAndSize(int page, int size) {
@@ -18,7 +18,7 @@ class PageQueryTest {
         assertThat(query.size()).isEqualTo(size);
     }
 
-    // R001-10 CA-03 (defence in depth): decision -> IllegalArgumentException
+    // R001-10 CA-03 (defesa em profundidade): decisão -> IllegalArgumentException
     @ParameterizedTest
     @CsvSource({"-1, 20", "0, 0", "0, -1", "0, 101", "-5, 200"})
     void rejectsNegativePageAndSizeOutsideOneToHundred(int page, int size) {

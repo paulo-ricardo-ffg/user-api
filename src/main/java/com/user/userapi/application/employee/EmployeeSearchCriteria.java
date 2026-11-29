@@ -4,8 +4,8 @@ import com.user.userapi.domain.employee.EmployeeStatus;
 import com.user.userapi.domain.employee.Role;
 
 /**
- * Employee search filters. Blank text means "no filter" (null); a missing status means ACTIVE.
- * Filled text is kept as given.
+ * Filtros da busca de funcionários. Texto em branco significa "sem filtro" (null); status ausente significa
+ * ACTIVE. Texto preenchido fica como veio.
  */
 public record EmployeeSearchCriteria(String name, String email, String department, Role role,
                                      EmployeeStatus status) {

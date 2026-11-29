@@ -11,8 +11,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.Target;
 
 /**
- * The e-mail must belong exactly to the configured corporate domain ({@code app.employee.email-domain}).
- * Null or blank values are accepted here ({@code @NotBlank} reports them).
+ * O e-mail deve pertencer exatamente ao domínio corporativo configurado ({@code app.employee.email-domain}).
+ * Valores nulos ou em branco são aceitos aqui (quem os reporta é o {@code @NotBlank}).
  */
 @Documented
 @Constraint(validatedBy = CorporateEmailValidator.class)

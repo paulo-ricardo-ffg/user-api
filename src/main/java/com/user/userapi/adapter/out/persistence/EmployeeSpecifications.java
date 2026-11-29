@@ -10,8 +10,9 @@ import java.util.Locale;
 import org.springframework.data.jpa.domain.Specification;
 
 /**
- * Builds the search {@link Specification}: only the filters present, combined with AND.
- * Text filters are "contains, ignoring case" with LIKE wildcards escaped; the others are exact.
+ * Monta a {@link Specification} da busca: só os filtros informados, combinados com AND.
+ * Filtros de texto são "contém, ignorando maiúsculas/minúsculas", com os curingas do LIKE escapados; os demais
+ * são exatos.
  */
 final class EmployeeSpecifications {
 
@@ -46,7 +47,7 @@ final class EmployeeSpecifications {
         return cb.like(cb.lower(root.get(attribute)), containsPattern(term), ESCAPE);
     }
 
-    /** {@code %term%} in lower case, with {@code \}, {@code %} and {@code _} taken literally. */
+    /** {@code %term%} em minúsculas, com {@code \}, {@code %} e {@code _} tratados literalmente. */
     static String containsPattern(String term) {
         String escaped = term.toLowerCase(Locale.ROOT)
             .replace("\\", "\\\\")

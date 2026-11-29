@@ -45,8 +45,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Employee endpoints. Converts DTOs to commands and domain objects to responses; no business rule here.
- * Query parameter constraints are checked by Spring MVC's built-in method validation (no {@code @Validated}).
+ * Endpoints de funcionário. Converte DTOs em comandos e objetos de domínio em respostas; sem regra de negócio
+ * aqui. As restrições dos parâmetros da query são verificadas pela validação de métodos nativa do Spring MVC
+ * (sem {@code @Validated}).
  */
 @RestController
 @RequestMapping(EmployeeController.PATH)
@@ -56,7 +57,7 @@ public class EmployeeController {
     static final String PATH = "/employees";
     static final int DEFAULT_PAGE_SIZE = 20;
 
-    /** Query parameters preserved in the {@code Link} header (page and size are replaced). */
+    /** Parâmetros da query mantidos no cabeçalho {@code Link} (page e size são substituídos). */
     private static final List<String> FILTER_PARAMS = List.of("name", "email", "department", "role", "status");
 
     private static final String PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON_VALUE;

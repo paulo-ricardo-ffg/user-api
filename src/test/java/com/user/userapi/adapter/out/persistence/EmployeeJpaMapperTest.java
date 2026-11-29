@@ -12,7 +12,7 @@ import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
 /**
- * T12: the mapper converts domain <-> JPA entity without losing any attribute (R001-01, R001-13).
+ * T12: o mapper converte domínio <-> entidade JPA sem perder nenhum atributo (R001-01, R001-13).
  */
 class EmployeeJpaMapperTest {
 
@@ -20,7 +20,7 @@ class EmployeeJpaMapperTest {
 
     private final EmployeeJpaMapper mapper = new EmployeeJpaMapper();
 
-    // R001-01: every attribute survives the round trip, including status and version
+    // R001-01: todo atributo sobrevive à ida e volta, inclusive status e version
     @Test
     void roundTripKeepsAllFields() {
         Employee original = Employee.restore(
@@ -47,7 +47,7 @@ class EmployeeJpaMapperTest {
         assertThat(restored.version()).isEqualTo(7L);
     }
 
-    // Design: a null version means "new entity" (Spring Data persists instead of merging)
+    // Design: version nula significa "entidade nova" (o Spring Data faz persist em vez de merge)
     @Test
     void roundTripKeepsNullVersionOfNewEmployee() {
         Instant now = Instant.parse("2026-11-28T12:00:00Z");

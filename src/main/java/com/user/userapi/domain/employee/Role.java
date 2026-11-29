@@ -1,7 +1,7 @@
 package com.user.userapi.domain.employee;
 
 /**
- * Employee role. There is no ADMIN role.
+ * Cargo do funcionário. Não existe o cargo ADMIN.
  */
 public enum Role {
     TEAM_MEMBER,

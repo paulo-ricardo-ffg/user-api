@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * OpenAPI document metadata (springdoc). Default paths: {@code /v3/api-docs} and {@code /swagger-ui.html}.
+ * Metadados do documento OpenAPI (springdoc). Caminhos padrão: {@code /v3/api-docs} e {@code /swagger-ui.html}.
  */
 @Configuration
 public class OpenApiConfiguration {

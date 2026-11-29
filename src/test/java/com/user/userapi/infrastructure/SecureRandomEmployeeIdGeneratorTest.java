@@ -17,7 +17,7 @@ class SecureRandomEmployeeIdGeneratorTest {
     private static final long LOWER = 100_000_000L;
     private static final long UPPER = 999_999_999L;
 
-    // R001-02 CA-01: sampling with the real SecureRandom always yields 9 digits within range
+    // R001-02 CA-01: amostragem com o SecureRandom real sempre gera 9 dígitos dentro da faixa
     @Test
     void generatesNineDigitsInRange() {
         SecureRandomEmployeeIdGenerator generator = new SecureRandomEmployeeIdGenerator();
@@ -30,9 +30,9 @@ class SecureRandomEmployeeIdGeneratorTest {
         }
     }
 
-    // R001-02 CA-01: the extremes of the random source map exactly to 100000000 and 999999999.
-    // The mocked RandomGenerator answers every bounded method with its smallest (or largest) allowed value,
-    // so the test does not depend on which bounded method the implementation chooses.
+    // R001-02 CA-01: os extremos da fonte aleatória viram exatamente 100000000 e 999999999.
+    // O RandomGenerator mockado responde a todo método com limite usando o menor (ou maior) valor permitido,
+    // então o teste não depende de qual método com limite a implementação escolhe.
     @Test
     void coversLowerAndUpperBounds() {
         SecureRandomEmployeeIdGenerator lowest = new SecureRandomEmployeeIdGenerator(randomAt(Extreme.LOWEST));
@@ -45,7 +45,7 @@ class SecureRandomEmployeeIdGeneratorTest {
     private enum Extreme { LOWEST, HIGHEST }
 
     private static RandomGenerator randomAt(Extreme extreme) {
-        // lenient: only the bounded method actually used by the implementation will be called
+        // lenient: só o método com limite realmente usado pela implementação será chamado
         RandomGenerator random = mock(RandomGenerator.class, withSettings().strictness(Strictness.LENIENT));
         boolean low = extreme == Extreme.LOWEST;
         when(random.nextInt(anyInt(), anyInt())).thenAnswer(inv ->

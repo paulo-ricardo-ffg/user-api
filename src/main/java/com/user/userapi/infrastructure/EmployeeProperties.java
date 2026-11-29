@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Settings under {@code app.employee}. The corporate e-mail domain is required.
+ * Configurações em {@code app.employee}. O domínio corporativo de e-mail é obrigatório.
  */
 @Validated
 @ConfigurationProperties(prefix = "app.employee")

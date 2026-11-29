@@ -11,7 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class EmployeeSearchCriteriaTest {
 
-    // R001-09 CA-01: status defaults to ACTIVE; blank text means "no filter" (null)
+    // R001-09 CA-01: status padrão é ACTIVE; texto vazio significa "sem filtro" (null)
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"   ", "\t"})
@@ -25,7 +25,7 @@ class EmployeeSearchCriteriaTest {
         assertThat(criteria.role()).isNull();
     }
 
-    // R001-09 CA-03..CA-06: filled values are kept as given (decision: text is not stripped)
+    // R001-09 CA-03..CA-06: valores preenchidos ficam como vieram (decisão: o texto não sofre strip)
     @Test
     void keepsFilledValuesUnchanged() {
         EmployeeSearchCriteria criteria =

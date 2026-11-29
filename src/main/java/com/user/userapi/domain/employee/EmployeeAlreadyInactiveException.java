@@ -1,7 +1,7 @@
 package com.user.userapi.domain.employee;
 
 /**
- * An inactive employee cannot be deactivated again.
+ * Um funcionário inativo não pode ser desativado de novo.
  */
 public class EmployeeAlreadyInactiveException extends DomainException {
 

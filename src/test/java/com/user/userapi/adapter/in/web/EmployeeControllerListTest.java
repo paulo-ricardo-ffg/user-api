@@ -47,7 +47,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * T18: {@code GET /employees} contract (R001-09, R001-10).
+ * T18: contrato de {@code GET /employees} (R001-09, R001-10).
  */
 @WebMvcTest(EmployeeController.class)
 @TestPropertySource(properties = "app.employee.email-domain=itau-unibanco.com.br")
@@ -80,7 +80,7 @@ class EmployeeControllerListTest {
         });
     }
 
-    // R001-09 CA-01, R001-10 CA-01: plain array, default page 0 / size 20 and pagination headers
+    // R001-09 CA-01, R001-10 CA-01: array simples, página 0 / tamanho 20 por padrão e cabeçalhos de paginação
     @Test
     void returnsArrayWithDefaultPageAndHeaders() throws Exception {
         listReturns(List.of(
@@ -130,7 +130,7 @@ class EmployeeControllerListTest {
             .andExpect(header().exists("Link"));
     }
 
-    // R001-09 CA-03 to CA-06, R001-10: every filter and the page reach the use case unchanged
+    // R001-09 CA-03 a CA-06, R001-10: todos os filtros e a página chegam intactos ao caso de uso
     @Test
     void passesFiltersToUseCase() throws Exception {
         listReturns(List.of(
@@ -156,7 +156,7 @@ class EmployeeControllerListTest {
             new PageQuery(2, 5));
     }
 
-    // R001-10 CA-02: 45 items, page=1&size=20 -> first/prev/next/last preserving the filters
+    // R001-10 CA-02: 45 itens, page=1&size=20 -> first/prev/next/last preservando os filtros
     @Test
     void linkHeaderHasAllRelationsAndKeepsFilters() throws Exception {
         listReturns(Collections.nCopies(20,
@@ -175,7 +175,7 @@ class EmployeeControllerListTest {
             .andExpect(header().string("Link", not(containsString("://"))));
     }
 
-    // R001-10 CA-03: size 100 is the accepted maximum
+    // R001-10 CA-03: size 100 é o máximo aceito
     @Test
     void acceptsSizeOfOneHundred() throws Exception {
         listReturns(List.of(), 0);
@@ -186,7 +186,7 @@ class EmployeeControllerListTest {
         verify(listEmployeesUseCase).list(any(), eq(new PageQuery(0, 100)));
     }
 
-    // R001-09 CA-07: invalid role, status or department -> 400 naming the parameter
+    // R001-09 CA-07: role, status ou departamento inválido -> 400 com o nome do parâmetro
     @ParameterizedTest
     @MethodSource("invalidFilters")
     void rejectsInvalidRoleStatusOrDepartment(String parameter, String value) throws Exception {
@@ -204,12 +204,12 @@ class EmployeeControllerListTest {
             Arguments.of("department", "tecnologia"),
             Arguments.of("department", "Ecommerce"),
             Arguments.of("department", "Financeiro"),
-            // Design: text filters have a maximum length
+            // Design: filtros de texto têm tamanho máximo
             Arguments.of("name", "a".repeat(101)),
             Arguments.of("email", "a".repeat(255)));
     }
 
-    // R001-06 CA-04: department filter with more than 50 characters -> 400 naming it, without querying the database
+    // R001-06 CA-04: filtro de departamento com mais de 50 caracteres -> 400 com o nome dele, sem consultar o banco
     @ParameterizedTest
     @ValueSource(ints = {51, 300})
     void rejectsDepartmentFilterLongerThanFiftyWithoutQueryingDatabase(int length) throws Exception {
@@ -218,7 +218,7 @@ class EmployeeControllerListTest {
         verifyNoInteractions(listEmployeesUseCase);
     }
 
-    // R001-09 CA-08: name or e-mail filter with a control character -> 400 naming the parameter, never 500
+    // R001-09 CA-08: filtro de nome ou e-mail com caractere de controle -> 400 com o nome do parâmetro, nunca 500
     @ParameterizedTest
     @MethodSource("filtersWithControlCharacter")
     void rejectsTextFilterWithControlCharacter(String parameter, String value) throws Exception {
@@ -237,7 +237,7 @@ class EmployeeControllerListTest {
             Arguments.of("email", "ana\r\n"));
     }
 
-    // Design, correção 5: the Link path is the fixed route, never the raw request URI (matrix parameters dropped)
+    // Design, correção 5: o caminho do Link é a rota fixa, nunca a URI bruta (parâmetros de matriz descartados)
     @Test
     void linkUsesFixedPathEvenWithMatrixParameters() throws Exception {
         listReturns(Collections.nCopies(20,
@@ -254,7 +254,7 @@ class EmployeeControllerListTest {
                     + "</employees?page=2&size=20>; rel=\"last\""));
     }
 
-    // R001-10 CA-06: a page far beyond the last one -> 200 with [] and prev/last on the real last page
+    // R001-10 CA-06: página muito além da última -> 200 com [] e prev/last na última página real
     @Test
     void hugePageReturnsEmptyArrayWithCoherentLinks() throws Exception {
         listReturns(List.of(), 45);
@@ -271,7 +271,7 @@ class EmployeeControllerListTest {
         verify(listEmployeesUseCase).list(any(), eq(new PageQuery(21474837, 100)));
     }
 
-    // R001-10 CA-03: size above 100, below 1 or negative page -> 400
+    // R001-10 CA-03: size acima de 100, abaixo de 1 ou page negativa -> 400
     @ParameterizedTest
     @MethodSource("invalidPaging")
     void rejectsSizeAbove100BelowOneAndNegativePage(String parameter, String value) throws Exception {
@@ -288,7 +288,7 @@ class EmployeeControllerListTest {
             Arguments.of("page", "-1"));
     }
 
-    // R001-10 CA-03: non-numeric paging values are a bad request too
+    // R001-10 CA-03: valores de paginação não numéricos também são requisição inválida
     @ParameterizedTest
     @ValueSource(strings = {"page", "size"})
     void rejectsNonNumericPaging(String parameter) throws Exception {

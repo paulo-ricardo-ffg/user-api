@@ -1,8 +1,8 @@
 package com.user.userapi.domain.employee;
 
 /**
- * Department name, kept exactly as given (no normalization). Membership in the allowed list is checked
- * by the application through a port.
+ * Nome do departamento, guardado exatamente como veio (sem normalização). A aplicação verifica, por meio de
+ * uma porta, se ele pertence à lista permitida.
  */
 public record Department(String name) {
 

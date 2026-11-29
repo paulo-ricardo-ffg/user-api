@@ -23,7 +23,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * Shared fixtures and Problem Details assertions for the web contract tests (R001-12).
+ * Fixtures compartilhadas e asserções de Problem Details para os testes de contrato web (R001-12).
  */
 final class WebTestSupport {
 
@@ -33,7 +33,7 @@ final class WebTestSupport {
     static final Set<String> DEPARTMENTS = Set.of("Arquitetura", "E-commerce", "Tecnologia", "Recursos Humanos");
     static final Instant NOW = Instant.parse("2026-11-28T12:00:00Z");
 
-    /** Fragments that must never reach a response body (R001-12 CA-01). */
+    /** Fragmentos que nunca podem chegar ao corpo de uma resposta (R001-12 CA-01). */
     static final List<String> INTERNAL_FRAGMENTS = List.of(
         "Exception", "exception", "trace", "at com.", "at org.", "java.", "org.springframework", "org.hibernate",
         "com.fasterxml", "jackson", "Jackson", "SQL", "select ", "insert into", "PSQL", "Unexpected character",
@@ -52,7 +52,7 @@ final class WebTestSupport {
             role, EmployeeStatus.INACTIVE, NOW, NOW, 1L);
     }
 
-    /** Common Problem Details shape: problem+json, status, title and detail (R001-12 CA-01). */
+    /** Formato comum de Problem Details: problem+json, status, title e detail (R001-12 CA-01). */
     static void expectProblem(ResultActions result, int httpStatus) throws Exception {
         result.andExpect(status().is(httpStatus))
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -62,26 +62,26 @@ final class WebTestSupport {
         expectNoInternals(result);
     }
 
-    /** 400 with the validation title (R001-12 CA-02). */
+    /** 400 com o título de validação (R001-12 CA-02). */
     static void expectBadRequest(ResultActions result) throws Exception {
         expectProblem(result, 400);
         result.andExpect(jsonPath("$.title").value(BAD_REQUEST_TITLE));
     }
 
-    /** 400 whose {@code errors} list contains the field, each entry with a non-empty message. */
+    /** 400 cuja lista {@code errors} contém o campo, cada item com mensagem não vazia. */
     static void expectFieldError(ResultActions result, String field) throws Exception {
         expectBadRequest(result);
         result.andExpect(jsonPath("$.errors[*].field", hasItem(field)))
             .andExpect(jsonPath("$.errors[*].message", everyItem(not(emptyOrNullString()))));
     }
 
-    /** 400 whose {@code errors} list mentions only the given field (the other fields were valid). */
+    /** 400 cuja lista {@code errors} cita só o campo informado (os outros campos eram válidos). */
     static void expectOnlyFieldError(ResultActions result, String field) throws Exception {
         expectFieldError(result, field);
         result.andExpect(jsonPath("$.errors[*].field", everyItem(is(field))));
     }
 
-    /** No stack trace, class name, SQL or framework message (R001-12 CA-01). */
+    /** Sem stack trace, nome de classe, SQL ou mensagem de framework (R001-12 CA-01). */
     static void expectNoInternals(ResultActions result) throws Exception {
         for (String fragment : INTERNAL_FRAGMENTS) {
             result.andExpect(content().string(not(containsString(fragment))));

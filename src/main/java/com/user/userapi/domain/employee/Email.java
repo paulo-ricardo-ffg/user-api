@@ -4,11 +4,11 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * Corporate e-mail, always stored normalized (stripped and lower case).
+ * E-mail corporativo, sempre guardado normalizado (sem espaços nas pontas e em minúsculas).
  *
- * <p>The canonical constructor checks only the format of an already normalized value (used to rebuild
- * persisted records). New e-mails must be created with {@link #of(String, String)}, which normalizes the
- * input and also requires the domain part to be exactly the allowed domain.
+ * <p>O construtor canônico só verifica o formato de um valor já normalizado (usado para reconstruir registros
+ * persistidos). E-mails novos devem ser criados com {@link #of(String, String)}, que normaliza a entrada e
+ * também exige que a parte do domínio seja exatamente o domínio permitido.
  */
 public record Email(String value) {
 

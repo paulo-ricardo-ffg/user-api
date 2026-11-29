@@ -9,7 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class RoleTest {
 
-    // R001-07: only TEAM_MEMBER, COORD and MANAGER; ADMIN is not a role
+    // R001-07: só TEAM_MEMBER, COORD e MANAGER; ADMIN não é um role
     @Test
     void hasOnlyTeamMemberCoordAndManager() {
         assertThat(Role.values()).extracting(Enum::name).containsExactly("TEAM_MEMBER", "COORD", "MANAGER");
@@ -22,7 +22,7 @@ class RoleTest {
         assertThatThrownBy(() -> Role.valueOf(name)).isInstanceOf(IllegalArgumentException.class);
     }
 
-    // Design: EmployeeStatus has exactly ACTIVE and INACTIVE
+    // Design: EmployeeStatus tem exatamente ACTIVE e INACTIVE
     @Test
     void employeeStatusHasOnlyActiveAndInactive() {
         assertThat(EmployeeStatus.values()).extracting(Enum::name).containsExactly("ACTIVE", "INACTIVE");

@@ -29,7 +29,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * T16/T17: the web validator reads the domain from {@code app.employee.email-domain} (R001-04 CA-04).
+ * T16/T17: o validador web lê o domínio de {@code app.employee.email-domain} (R001-04 CA-04).
  */
 @WebMvcTest(EmployeeController.class)
 @TestPropertySource(properties = "app.employee.email-domain=example.com")
@@ -61,7 +61,7 @@ class EmployeeControllerConfiguredDomainTest {
             """.formatted(email);
     }
 
-    // R001-04 CA-04: an e-mail of the configured domain is accepted
+    // R001-04 CA-04: um e-mail do domínio configurado é aceito
     @Test
     void acceptsEmailOfConfiguredDomain() throws Exception {
         when(registerEmployeeUseCase.register(any())).thenAnswer(inv -> {
@@ -76,7 +76,7 @@ class EmployeeControllerConfiguredDomainTest {
             .andExpect(jsonPath("$.email").value("ana@example.com"));
     }
 
-    // R001-04 CA-04: the default domain is no longer accepted when another one is configured
+    // R001-04 CA-04: o domínio padrão deixa de ser aceito quando outro é configurado
     @Test
     void rejectsDefaultDomainWhenAnotherIsConfigured() throws Exception {
         expectOnlyFieldError(

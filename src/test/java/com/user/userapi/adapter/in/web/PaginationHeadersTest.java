@@ -17,7 +17,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
 /**
- * T18: pagination headers (R001-10), built without Spring MVC.
+ * T18: cabeçalhos de paginação (R001-10), montados sem Spring MVC.
  */
 class PaginationHeadersTest {
 
@@ -29,7 +29,7 @@ class PaginationHeadersTest {
             total, page, size);
     }
 
-    /** rel -> URI, in the order they appear in the header. */
+    /** rel -> URI, na ordem em que aparecem no cabeçalho. */
     private static Map<String, String> links(HttpHeaders headers) {
         String header = headers.getFirst(HttpHeaders.LINK);
         assertThat(header).isNotNull();
@@ -46,7 +46,7 @@ class PaginationHeadersTest {
         return question < 0 ? uri : uri.substring(0, question);
     }
 
-    /** Decoded query parameters of a relative URI. */
+    /** Parâmetros de query decodificados de uma URI relativa. */
     private static Map<String, String> query(String uri) {
         Map<String, String> params = new LinkedHashMap<>();
         int question = uri.indexOf('?');
@@ -62,7 +62,7 @@ class PaginationHeadersTest {
         return params;
     }
 
-    // R001-10 CA-02: exact example from the design (45 items, page=1, size=20, no filters)
+    // R001-10 CA-02: exemplo exato do design (45 itens, page=1, size=20, sem filtros)
     @Test
     void matchesDesignExampleForFortyFiveItems() {
         HttpHeaders headers = PaginationHeaders.of(PATH, new LinkedMultiValueMap<>(), page(45, 1, 20));
@@ -77,7 +77,7 @@ class PaginationHeadersTest {
         assertThat(headers.getFirst("X-Page-Size")).isEqualTo("20");
     }
 
-    // R001-10 CA-02: first/prev/next/last preserve every filter and replace only page and size
+    // R001-10 CA-02: first/prev/next/last preservam todos os filtros e trocam só page e size
     @Test
     void buildsFirstPrevNextLastPreservingFilters() {
         MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
@@ -105,7 +105,7 @@ class PaginationHeadersTest {
         });
     }
 
-    // R001-10: first page has no prev; last page has no next
+    // R001-10: a primeira página não tem prev; a última não tem next
     @Test
     void omitsPrevOnFirstPageAndNextOnLastPage() {
         Map<String, String> first = links(PaginationHeaders.of(PATH, new LinkedMultiValueMap<>(), page(45, 0, 20)));
@@ -118,7 +118,7 @@ class PaginationHeadersTest {
         assertThat(query(last.get("prev"))).containsEntry("page", "1");
     }
 
-    // R001-09 CA-02 / design: empty result -> last points to page 0, no prev/next
+    // R001-09 CA-02 / design: resultado vazio -> last aponta para a página 0, sem prev/next
     @Test
     void emptyResultPointsLastToPageZero() {
         HttpHeaders headers = PaginationHeaders.of(PATH, new LinkedMultiValueMap<>(), page(0, 0, 20));
@@ -132,8 +132,8 @@ class PaginationHeadersTest {
         assertThat(headers.getFirst("X-Page-Size")).isEqualTo("20");
     }
 
-    // Design ("Decisões internas"): page beyond the last -> last keeps pointing to the real last page
-    // R001-10 CA-06 (revisão de 29/11/2026): prev never goes past the real last page (min(page - 1, last))
+    // Design ("Decisões internas"): página além da última -> last continua apontando para a última página real
+    // R001-10 CA-06 (revisão de 29/11/2026): prev nunca passa da última página real (min(page - 1, last))
     @Test
     void pageBeyondLastKeepsRealLastPage() {
         Map<String, String> links = links(PaginationHeaders.of(PATH, new LinkedMultiValueMap<>(), page(45, 5, 20)));
@@ -143,7 +143,7 @@ class PaginationHeadersTest {
         assertThat(query(links.get("prev"))).containsEntry("page", "2");
     }
 
-    // R001-10 CA-06: a huge page (offset above Integer.MAX_VALUE) keeps prev and last on the real last page
+    // R001-10 CA-06: página enorme (offset acima de Integer.MAX_VALUE) mantém prev e last na última página real
     @Test
     void hugePageKeepsPrevAndLastOnRealLastPage() {
         PageResult<String> result = new PageResult<>(List.of(), 45, 21474837, 100);
@@ -158,7 +158,7 @@ class PaginationHeadersTest {
         assertThat(headers.getFirst("X-Page")).isEqualTo("21474837");
     }
 
-    // Design: filter values with space, accent and reserved characters are encoded and decode back
+    // Design: valores de filtro com espaço, acento e caracteres reservados são codificados e decodificados de volta
     @Test
     void encodesFilterValues() {
         MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
@@ -179,7 +179,7 @@ class PaginationHeadersTest {
         });
     }
 
-    // Design: references are relative (never built from the Host header)
+    // Design: as referências são relativas (nunca montadas a partir do cabeçalho Host)
     @Test
     void linksAreRelative() {
         List<String> uris = List.copyOf(

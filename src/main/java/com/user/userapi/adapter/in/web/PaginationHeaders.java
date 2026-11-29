@@ -11,10 +11,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.util.MultiValueMap;
 
 /**
- * Pagination headers: {@code X-Total-Count}, {@code X-Page}, {@code X-Page-Size} and {@code Link} (RFC 8288).
+ * Cabeçalhos de paginação: {@code X-Total-Count}, {@code X-Page}, {@code X-Page-Size} e {@code Link} (RFC 8288).
  *
- * <p>Link references are relative to the route (never built from the {@code Host} header). Every given query
- * parameter is preserved; only {@code page} and {@code size} are replaced. Values are percent-encoded (UTF-8).
+ * <p>As referências do Link são relativas à rota (nunca montadas a partir do cabeçalho {@code Host}). Todo
+ * parâmetro da query recebido é mantido; só {@code page} e {@code size} são substituídos. Os valores usam
+ * codificação percentual (UTF-8).
  */
 final class PaginationHeaders {
 
@@ -73,7 +74,7 @@ final class PaginationHeaders {
         return path + "?" + query;
     }
 
-    /** Form encoding, with spaces as {@code %20} (a literal {@code +} is already encoded as {@code %2B}). */
+    /** Codificação de formulário, com espaço como {@code %20} (um {@code +} literal já vira {@code %2B}). */
     private static String encode(String text) {
         return URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
     }

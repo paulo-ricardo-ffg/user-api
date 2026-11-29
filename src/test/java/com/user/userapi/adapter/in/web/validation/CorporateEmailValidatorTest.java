@@ -10,7 +10,7 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * T16: {@code @CorporateEmail} accepts exactly what the domain accepts for the configured domain.
+ * T16: {@code @CorporateEmail} aceita exatamente o que o domínio aceita para o domínio configurado.
  */
 class CorporateEmailValidatorTest {
 
@@ -19,7 +19,7 @@ class CorporateEmailValidatorTest {
     private final ConstraintValidatorContext context = mock(ConstraintValidatorContext.class);
     private final CorporateEmailValidator validator = new CorporateEmailValidator(DOMAIN);
 
-    // Design: null or blank is valid here; @NotBlank reports it (avoids a duplicated error)
+    // Design: null ou vazio é válido aqui; o @NotBlank informa (evita erro duplicado)
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", "   "})
@@ -27,7 +27,7 @@ class CorporateEmailValidatorTest {
         assertThat(validator.isValid(value, context)).isTrue();
     }
 
-    // R001-04 CA-02: accepted after normalization (spaces at the ends, upper case)
+    // R001-04 CA-02: aceito após a normalização (espaços nas pontas, maiúsculas)
     @ParameterizedTest
     @ValueSource(strings = {
         "ana.souza@itau-unibanco.com.br",
@@ -37,7 +37,7 @@ class CorporateEmailValidatorTest {
         assertThat(validator.isValid(value, context)).isTrue();
     }
 
-    // R001-04 CA-01, CA-03: invalid format, subdomain and lookalike domains are rejected
+    // R001-04 CA-01, CA-03: formato inválido, subdomínio e domínios parecidos são rejeitados
     @ParameterizedTest
     @ValueSource(strings = {
         "ana",
@@ -54,7 +54,7 @@ class CorporateEmailValidatorTest {
         assertThat(validator.isValid(value, context)).isFalse();
     }
 
-    // Design: the rule lives in one place; the validator answers exactly like Email.isAcceptable
+    // Design: a regra fica num só lugar; o validador responde exatamente como Email.isAcceptable
     @ParameterizedTest
     @ValueSource(strings = {
         "ana@itau-unibanco.com.br",
@@ -67,7 +67,7 @@ class CorporateEmailValidatorTest {
         assertThat(validator.isValid(value, context)).isEqualTo(Email.isAcceptable(value, DOMAIN));
     }
 
-    // R001-04 CA-04: the configured domain is honoured
+    // R001-04 CA-04: o domínio configurado é respeitado
     @ParameterizedTest
     @ValueSource(strings = {"ana@example.com", "ANA@EXAMPLE.COM"})
     void acceptsConfiguredDomain(String value) {

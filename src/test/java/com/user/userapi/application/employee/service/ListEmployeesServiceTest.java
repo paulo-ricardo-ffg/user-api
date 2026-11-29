@@ -45,7 +45,7 @@ class ListEmployeesServiceTest {
             Role.COORD, Instant.parse("2026-11-28T12:00:00Z"));
     }
 
-    // R001-09 CA-01: no status filter -> only ACTIVE employees are searched
+    // R001-09 CA-01: sem filtro de status -> só funcionários ACTIVE são buscados
     @Test
     void defaultsStatusToActive() {
         PageQuery page = new PageQuery(0, 20);
@@ -60,7 +60,7 @@ class ListEmployeesServiceTest {
         assertThat(result).isSameAs(expected);
     }
 
-    // R001-09 CA-03..CA-06, R001-10 CA-05: filters and page are delegated to the repository (filtering happens in the database)
+    // R001-09 CA-03..CA-06, R001-10 CA-05: filtros e página são delegados ao repositório (o filtro ocorre no banco)
     @Test
     void passesFiltersAndPageToRepository() {
         EmployeeSearchCriteria criteria =

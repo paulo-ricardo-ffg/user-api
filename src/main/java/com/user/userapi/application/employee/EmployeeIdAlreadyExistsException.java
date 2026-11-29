@@ -1,8 +1,8 @@
 package com.user.userapi.application.employee;
 
 /**
- * Raised by the repository when the generated id collides with an existing one on save.
- * Handled by the registration retry loop.
+ * Lançada pelo repositório quando, na gravação, o id gerado coincide com um já existente.
+ * Tratada pelo laço de novas tentativas do cadastro.
  */
 public class EmployeeIdAlreadyExistsException extends RuntimeException {
 

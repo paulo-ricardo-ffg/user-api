@@ -10,12 +10,13 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
- * Body of {@code POST /employees}. Any other property (including {@code id} and {@code status}) is rejected
- * by Jackson ({@code spring.jackson.deserialization.fail-on-unknown-properties}).
+ * Corpo de {@code POST /employees}. Qualquer outra propriedade (inclusive {@code id} e {@code status}) é
+ * rejeitada pelo Jackson ({@code spring.jackson.deserialization.fail-on-unknown-properties}).
  *
- * <p>The compact constructor strips {@code name} and {@code email} before validation, so the size and format
- * checks see the normalized value. {@code department} is kept as given (exact match). {@code role} is a
- * {@code String} so that an invalid value becomes a field error together with the others.
+ * <p>O construtor compacto remove os espaços das pontas de {@code name} e {@code email} antes da validação,
+ * para que as verificações de tamanho e formato vejam o valor normalizado. {@code department} fica como veio
+ * (comparação exata). {@code role} é {@code String} para que um valor inválido vire erro de campo junto com os
+ * demais.
  */
 @Schema(description = "Dados para cadastrar um funcionário")
 public record CreateEmployeeRequest(

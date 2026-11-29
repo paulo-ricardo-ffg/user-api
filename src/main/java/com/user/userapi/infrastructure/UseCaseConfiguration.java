@@ -17,7 +17,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Wires the plain application services (no Spring annotations in the application layer).
+ * Monta os serviços simples da aplicação (sem anotações do Spring na camada de aplicação).
  */
 @Configuration
 @EnableConfigurationProperties(EmployeeProperties.class)

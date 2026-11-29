@@ -11,8 +11,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.Target;
 
 /**
- * The department must match exactly one item of the allowed list. Null or blank values are accepted here
- * ({@code @NotBlank} reports them in the body; in the query string they mean "no filter").
+ * O departamento deve ser exatamente igual a um item da lista permitida. Valores nulos ou em branco são aceitos
+ * aqui (no corpo, quem os reporta é o {@code @NotBlank}; na query string, significam "sem filtro").
  */
 @Documented
 @Constraint(validatedBy = KnownDepartmentValidator.class)

@@ -1,7 +1,7 @@
 package com.user.userapi.domain.employee;
 
 /**
- * Base type for violations of domain rules.
+ * Tipo base para violações de regras do domínio.
  */
 public abstract class DomainException extends RuntimeException {
 

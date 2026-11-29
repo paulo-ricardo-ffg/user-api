@@ -6,7 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * Allowed department (table {@code departments}, filled by the Flyway migration). Read only.
+ * Departamento permitido (tabela {@code departments}, preenchida pela migration do Flyway). Somente leitura.
  */
 @Entity
 @Table(name = "departments")
@@ -16,7 +16,7 @@ public class DepartmentJpaEntity {
     @Column(name = "name", length = 50, nullable = false, updatable = false)
     private String name;
 
-    /** Required by JPA. */
+    /** Exigido pelo JPA. */
     protected DepartmentJpaEntity() {
     }
 

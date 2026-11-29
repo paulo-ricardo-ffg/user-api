@@ -30,7 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * T19: {@code DELETE /employees/{id}} contract (R001-11).
+ * T19: contrato de {@code DELETE /employees/{id}} (R001-11).
  */
 @WebMvcTest(EmployeeController.class)
 @TestPropertySource(properties = "app.employee.email-domain=itau-unibanco.com.br")
@@ -66,9 +66,9 @@ class EmployeeControllerDeleteTest {
         verify(deactivateEmployeeUseCase).deactivate("123456789");
     }
 
-    // R001-11 CA-02: missing employee -> 404. The inactive case is covered below: at this layer the use case
-    // reports "inactive" with the same EmployeeNotFoundException (a mock for it would repeat this test), and the
-    // domain exception, if it ever escapes, must produce the identical answer.
+    // R001-11 CA-02: funcionário inexistente -> 404. O caso inativo é coberto abaixo: nesta camada o caso de uso
+    // informa "inativo" com a mesma EmployeeNotFoundException (um mock para isso repetiria este teste), e a
+    // exceção de domínio, se um dia escapar, deve produzir a resposta idêntica.
     @Test
     void returns404WhenMissing() throws Exception {
         doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate("123456789");
@@ -76,7 +76,7 @@ class EmployeeControllerDeleteTest {
         expectProblem(mockMvc.perform(delete("/employees/{id}", "123456789")), 404);
     }
 
-    // R001-11 CA-02: already inactive (domain exception, if it ever escapes) -> the very same 404 as "missing"
+    // R001-11 CA-02: já inativo (exceção de domínio, se um dia escapar) -> exatamente o mesmo 404 de "inexistente"
     @Test
     void returns404WhenDomainReportsAlreadyInactive() throws Exception {
         doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate("111111111");
@@ -91,10 +91,10 @@ class EmployeeControllerDeleteTest {
         assertThat(inactiveDetail).isEqualTo(missingDetail);
     }
 
-    // R001-11 CA-03: invalid format -> 404 (never 400, so the format does not leak).
-    // Note: the use case is mocked, so this test only proves that the path reaches the use case unchanged and
-    // that its EmployeeNotFoundException maps to 404. The format check itself is proved by
-    // DeactivateEmployeeServiceTest and, end to end, by UserApiApplicationIT#deleteWithInvalidFormatReturns404EndToEnd.
+    // R001-11 CA-03: formato inválido -> 404 (nunca 400, para não revelar o formato).
+    // Observação: o caso de uso é um mock, então este teste só prova que o caminho chega intacto ao caso de uso e
+    // que a EmployeeNotFoundException dele vira 404. A checagem do formato é provada por DeactivateEmployeeServiceTest
+    // e, de ponta a ponta, por UserApiApplicationIT#deleteWithInvalidFormatReturns404EndToEnd.
     @ParameterizedTest
     @ValueSource(strings = {"abc", "12345678", "1234567890", "012345678", "12345678a"})
     void returns404ForInvalidFormat(String id) throws Exception {

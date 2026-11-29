@@ -7,8 +7,8 @@ import jakarta.validation.ConstraintValidatorContext;
 import java.util.Objects;
 
 /**
- * Asks the application whether the department exists, passing the value exactly as given.
- * Instantiated by Spring's constraint validator factory, which injects the {@link DepartmentQuery}.
+ * Pergunta à aplicação se o departamento existe, passando o valor exatamente como veio.
+ * Instanciado pela fábrica de validadores de restrição do Spring, que injeta o {@link DepartmentQuery}.
  */
 public class KnownDepartmentValidator implements ConstraintValidator<KnownDepartment, String> {
 

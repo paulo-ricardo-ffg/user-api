@@ -24,7 +24,7 @@ class DepartmentQueryServiceTest {
         service = new DepartmentQueryService(departmentRepository);
     }
 
-    // R001-06 CA-01, CA-02: membership in the fixed list comes from the repository, exact text
+    // R001-06 CA-01, CA-02: pertencer à lista fixa vem do repositório, texto exato
     @Test
     void delegatesToRepository() {
         when(departmentRepository.existsByName("Tecnologia")).thenReturn(true);

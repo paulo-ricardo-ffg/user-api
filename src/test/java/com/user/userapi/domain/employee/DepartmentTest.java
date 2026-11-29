@@ -10,14 +10,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class DepartmentTest {
 
-    // R001-06 CA-01: the text is kept exactly as given
+    // R001-06 CA-01: o texto fica exatamente como veio
     @ParameterizedTest
     @ValueSource(strings = {"Arquitetura", "E-commerce", "Tecnologia", "Recursos Humanos"})
     void keepsNameExactly(String name) {
         assertThat(new Department(name).name()).isEqualTo(name);
     }
 
-    // Design: no normalization (exact match against the departments table happens in the application)
+    // Design: sem normalização (a comparação exata com a tabela departments acontece na aplicação)
     @Test
     void doesNotNormalizeName() {
         assertThat(new Department(" Tecnologia ").name()).isEqualTo(" Tecnologia ");
@@ -31,7 +31,7 @@ class DepartmentTest {
         assertThat(new Department(name).name()).isEqualTo(name);
     }
 
-    // R001-06 CA-02 (missing/empty), design: up to 50 characters
+    // R001-06 CA-02 (ausente/vazio), design: até 50 caracteres
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"   ", "\t"})

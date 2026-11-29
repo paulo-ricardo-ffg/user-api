@@ -9,7 +9,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class PageResultTest {
 
-    // R001-10 CA-02: 45 items with size 20 -> 3 pages (used to build the "last" link)
+    // R001-10 CA-02: 45 itens com size 20 -> 3 páginas (usado para montar o link "last")
     @ParameterizedTest
     @CsvSource({
         "45, 20, 3",

@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * One page of results plus the total number of elements matching the filters.
+ * Uma página de resultados mais o total de elementos que atendem aos filtros.
  */
 public record PageResult<T>(List<T> items, long totalElements, int page, int size) {
 

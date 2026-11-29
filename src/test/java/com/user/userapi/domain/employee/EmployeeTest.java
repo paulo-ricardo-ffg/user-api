@@ -30,7 +30,7 @@ class EmployeeTest {
         return Employee.register(ID, name, EMAIL, DEPARTMENT, Role.TEAM_MEMBER, CREATED);
     }
 
-    // R001-01 CA-01: born ACTIVE, with the given id and both dates equal to the given instant
+    // R001-01 CA-01: nasce ACTIVE, com o id informado e as duas datas iguais ao instante informado
     @Test
     void registerCreatesActiveEmployeeWithDates() {
         Employee employee = register("Ana Souza");
@@ -52,7 +52,7 @@ class EmployeeTest {
         assertThat(register("  Ana Souza  ").name()).isEqualTo("Ana Souza");
     }
 
-    // R001-03 CA-01, CA-02: empty/blank, 1 or more than 100 characters after strip
+    // R001-03 CA-01, CA-02: vazio/em branco, 1 ou mais de 100 caracteres após o strip
     @ParameterizedTest
     @MethodSource("namesOutsideTwoToHundred")
     void rejectsNameOutsideTwoToHundred(String name) {
@@ -65,7 +65,7 @@ class EmployeeTest {
         return Stream.of("", "   ", "A", "  A  ", "a".repeat(101), "  " + "a".repeat(101) + "  ");
     }
 
-    // R001-03 CA-02: the limits 2 and 100 are inclusive and counted after strip
+    // R001-03 CA-02: os limites 2 e 100 são inclusivos e contados após o strip
     @ParameterizedTest
     @MethodSource("namesWithinTwoToHundred")
     void acceptsNameWithTwoToHundredCharacters(String name) {
@@ -76,7 +76,7 @@ class EmployeeTest {
         return Stream.of("Al", "a".repeat(100), "   " + "a".repeat(100) + "   ");
     }
 
-    // R001-03 CA-04: control characters (\p{Cc}) inside the name are rejected by the aggregate itself
+    // R001-03 CA-04: caracteres de controle (\p{Cc}) no nome são rejeitados pelo próprio agregado
     @ParameterizedTest
     @MethodSource("namesWithControlCharacters")
     void rejectsNameWithControlCharacter(String name) {
@@ -85,7 +85,7 @@ class EmployeeTest {
             .satisfies(e -> assertThat(((InvalidEmployeeDataException) e).field()).isEqualTo("name"));
     }
 
-    // R001-03 CA-04: restore revalidates the same rule
+    // R001-03 CA-04: restore revalida a mesma regra
     @Test
     void restoreRejectsNameWithControlCharacter() {
         assertThatThrownBy(() -> Employee.restore(ID, "Ana\u0000Souza", EMAIL, DEPARTMENT, Role.MANAGER,
@@ -99,7 +99,7 @@ class EmployeeTest {
             "Ana\u001BSouza");
     }
 
-    // Design: every argument of register is required (decision: only the exception type is asserted)
+    // Design: todo argumento de register é obrigatório (decisão: só o tipo da exceção é verificado)
     @ParameterizedTest(name = "null {0}")
     @MethodSource("registerWithOneNullArgument")
     void registerRejectsNullArguments(String argument, Runnable call) {
@@ -128,7 +128,7 @@ class EmployeeTest {
         assertThat(employee.createdAt()).isEqualTo(CREATED);
     }
 
-    // R001-01 CA-03: an inactive employee cannot be deactivated again, and nothing changes
+    // R001-01 CA-03: um funcionário inativo não pode ser desativado de novo, e nada muda
     @Test
     void deactivateInactiveIsRejected() {
         Employee employee = register("Ana Souza");
@@ -142,7 +142,7 @@ class EmployeeTest {
         assertThat(employee.updatedAt()).isEqualTo(LATER);
     }
 
-    // Design: restore rebuilds a persisted record without changing any attribute (dates included)
+    // Design: restore reconstrói um registro persistido sem mudar nenhum atributo (datas incluídas)
     @Test
     void restoreKeepsState() {
         Employee employee = Employee.restore(ID, "Ana Souza", EMAIL, DEPARTMENT, Role.MANAGER,
@@ -159,7 +159,7 @@ class EmployeeTest {
         assertThat(employee.version()).isEqualTo(3L);
     }
 
-    // Design: restore revalidates the same invariants as register
+    // Design: restore revalida as mesmas invariantes de register
     @ParameterizedTest
     @ValueSource(strings = {"A", " "})
     void restoreRejectsInvalidName(String name) {
@@ -169,7 +169,7 @@ class EmployeeTest {
             .satisfies(e -> assertThat(((InvalidEmployeeDataException) e).field()).isEqualTo("name"));
     }
 
-    // Design: equals/hashCode by employee id only
+    // Design: equals/hashCode só pelo id do funcionário
     @Test
     void equalityIsById() {
         Employee first = register("Ana Souza");
@@ -182,7 +182,7 @@ class EmployeeTest {
         assertThat(first).isNotEqualTo(otherId);
     }
 
-    // R001-01: no generic public setters
+    // R001-01: sem setters públicos genéricos
     @Test
     void hasNoPublicSetters() {
         List<String> setters = Arrays.stream(Employee.class.getMethods())
@@ -194,7 +194,7 @@ class EmployeeTest {
         assertThat(setters).isEmpty();
     }
 
-    // Design: state is encapsulated (all instance fields are private)
+    // Design: o estado é encapsulado (todos os campos de instância são privados)
     @Test
     void instanceFieldsArePrivate() {
         List<String> nonPrivate = Arrays.stream(Employee.class.getDeclaredFields())

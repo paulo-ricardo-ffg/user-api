@@ -1,7 +1,7 @@
 package com.user.userapi.application.employee;
 
 /**
- * No free id was found within the allowed number of attempts.
+ * Nenhum id livre foi encontrado dentro do número de tentativas permitido.
  */
 public class EmployeeIdGenerationException extends RuntimeException {
 

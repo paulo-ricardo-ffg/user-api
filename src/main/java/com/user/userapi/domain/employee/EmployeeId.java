@@ -3,7 +3,7 @@ package com.user.userapi.domain.employee;
 import java.util.regex.Pattern;
 
 /**
- * Functional employee identifier: exactly 9 ASCII digits, no leading zero (100000000-999999999).
+ * Funcional do funcionário: exatamente 9 dígitos ASCII, sem zero à esquerda (100000000-999999999).
  */
 public record EmployeeId(String value) {
 

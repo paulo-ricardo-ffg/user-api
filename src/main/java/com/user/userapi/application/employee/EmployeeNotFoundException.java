@@ -1,7 +1,7 @@
 package com.user.userapi.application.employee;
 
 /**
- * The employee does not exist, is inactive or the id has an invalid format (same answer for all cases).
+ * O funcionário não existe, está inativo ou o id tem formato inválido (a mesma resposta em todos os casos).
  */
 public class EmployeeNotFoundException extends RuntimeException {
 

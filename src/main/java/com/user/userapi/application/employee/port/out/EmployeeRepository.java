@@ -12,23 +12,23 @@ public interface EmployeeRepository {
 
     boolean existsById(EmployeeId id);
 
-    /** Considers employees in every status, inactive included. */
+    /** Considera funcionários em qualquer status, inclusive inativos. */
     boolean existsByEmail(Email email);
 
     Optional<Employee> findById(EmployeeId id);
 
     /**
-     * Inserts a new employee.
+     * Insere um novo funcionário.
      *
-     * @throws com.user.userapi.application.employee.EmployeeIdAlreadyExistsException if the id is taken
-     * @throws com.user.userapi.application.employee.EmailAlreadyInUseException if the e-mail is taken
+     * @throws com.user.userapi.application.employee.EmployeeIdAlreadyExistsException se o id já estiver em uso
+     * @throws com.user.userapi.application.employee.EmailAlreadyInUseException se o e-mail já estiver em uso
      */
     Employee saveNew(Employee employee);
 
     /**
-     * Updates an existing employee.
+     * Atualiza um funcionário existente.
      *
-     * @throws com.user.userapi.application.employee.EmployeeConcurrentUpdateException on a version collision
+     * @throws com.user.userapi.application.employee.EmployeeConcurrentUpdateException em colisão de versão
      */
     Employee update(Employee employee);
 

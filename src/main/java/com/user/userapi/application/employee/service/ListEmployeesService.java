@@ -17,8 +17,8 @@ public class ListEmployeesService implements ListEmployeesUseCase {
     }
 
     /**
-     * Filtering, counting and paging happen in the repository (database). The criteria record already
-     * normalizes blank filters and defaults the status to ACTIVE.
+     * Filtro, contagem e paginação acontecem no repositório (banco de dados). O record de critérios já
+     * normaliza filtros em branco e usa ACTIVE como status padrão.
      */
     @Override
     public PageResult<Employee> list(EmployeeSearchCriteria criteria, PageQuery page) {

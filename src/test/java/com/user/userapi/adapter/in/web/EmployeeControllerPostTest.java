@@ -48,7 +48,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * T17: {@code POST /employees} contract (R001-02 CA-04, R001-03 to R001-08, R001-12).
+ * T17: contrato de {@code POST /employees} (R001-02 CA-04, R001-03 a R001-08, R001-12).
  */
 @WebMvcTest(EmployeeController.class)
 @TestPropertySource(properties = "app.employee.email-domain=itau-unibanco.com.br")
@@ -106,7 +106,7 @@ class EmployeeControllerPostTest {
         return postJson(objectMapper.writeValueAsString(body));
     }
 
-    /** Marker for "property not sent". */
+    /** Marcador de "propriedade não enviada". */
     private enum Absent { VALUE }
 
     private void registerReturnsEmployeeFromCommand(String id) {
@@ -145,7 +145,7 @@ class EmployeeControllerPostTest {
         assertThat(command.getValue().role()).isEqualTo(Role.TEAM_MEMBER);
     }
 
-    // R001-06 CA-01: each department of the list is accepted and returned unchanged
+    // R001-06 CA-01: cada departamento da lista é aceito e devolvido sem alteração
     @ParameterizedTest
     @ValueSource(strings = {"Arquitetura", "E-commerce", "Tecnologia", "Recursos Humanos"})
     void acceptsEachKnownDepartment(String department) throws Exception {
@@ -156,7 +156,7 @@ class EmployeeControllerPostTest {
             .andExpect(jsonPath("$.department").value(department));
     }
 
-    // R001-07 CA-01: each role is accepted and returned with the same spelling
+    // R001-07 CA-01: cada role é aceito e devolvido com a mesma grafia
     @ParameterizedTest
     @EnumSource(Role.class)
     void acceptsEachRole(Role role) throws Exception {
@@ -167,7 +167,7 @@ class EmployeeControllerPostTest {
             .andExpect(jsonPath("$.role").value(role.name()));
     }
 
-    // R001-03 CA-02: boundaries 2 and 100 (after strip) are accepted
+    // R001-03 CA-02: os limites 2 e 100 (após o strip) são aceitos
     @ParameterizedTest
     @MethodSource("namesOnTheBoundary")
     void acceptsNameWithTwoOrHundredCharacters(String name) throws Exception {
@@ -180,7 +180,7 @@ class EmployeeControllerPostTest {
         return Stream.of("Al", " Al ", "a".repeat(100), "  " + "a".repeat(100) + "  ");
     }
 
-    // R001-02 CA-04: the client never sends the id
+    // R001-02 CA-04: o cliente nunca envia o id
     @Test
     void rejectsIdInBody() throws Exception {
         ResultActions result = postBody(bodyWith("id", "123456789"));
@@ -190,7 +190,7 @@ class EmployeeControllerPostTest {
         verifyNoInteractions(registerEmployeeUseCase);
     }
 
-    // R001-08 CA-02: status and any unknown property -> 400 naming the property
+    // R001-08 CA-02: status e qualquer propriedade desconhecida -> 400 com o nome da propriedade
     @ParameterizedTest
     @MethodSource("forbiddenProperties")
     void rejectsStatusAndUnknownProperty(String property, Object value) throws Exception {
@@ -210,7 +210,7 @@ class EmployeeControllerPostTest {
             Arguments.of("version", 3));
     }
 
-    // R001-08 CA-03: malformed JSON -> generic 400 in Problem Details, without the parser message
+    // R001-08 CA-03: JSON malformado -> 400 genérico em Problem Details, sem a mensagem do parser
     @ParameterizedTest
     @ValueSource(strings = {
         "{\"name\": \"Ana Souza\", \"email\": ",
@@ -226,7 +226,7 @@ class EmployeeControllerPostTest {
         verifyNoInteractions(registerEmployeeUseCase);
     }
 
-    // R001-08 CA-04, R001-12 CA-02: every invalid field in a single 400
+    // R001-08 CA-04, R001-12 CA-02: todos os campos inválidos num único 400
     @Test
     void listsAllFieldErrorsInSingle400() throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -242,7 +242,7 @@ class EmployeeControllerPostTest {
         verifyNoInteractions(registerEmployeeUseCase);
     }
 
-    // R001-08 CA-04: an empty object reports every required field at once
+    // R001-08 CA-04: um objeto vazio informa todos os campos obrigatórios de uma vez
     @Test
     void emptyBodyListsAllRequiredFields() throws Exception {
         ResultActions result = postJson("{}");
@@ -302,7 +302,7 @@ class EmployeeControllerPostTest {
             "Financeiro");
     }
 
-    // R001-06 CA-04: department with more than 50 characters -> 400 on the field, without querying the database
+    // R001-06 CA-04: departamento com mais de 50 caracteres -> 400 no campo, sem consultar o banco
     @ParameterizedTest
     @ValueSource(ints = {51, 300})
     void rejectsDepartmentLongerThanFiftyWithoutQueryingDatabase(int length) throws Exception {
@@ -313,7 +313,7 @@ class EmployeeControllerPostTest {
         verifyNoInteractions(registerEmployeeUseCase);
     }
 
-    // R001-03 CA-04: name with a control character (NUL, line break, tab...) -> 400 on name, never 500
+    // R001-03 CA-04: nome com caractere de controle (NUL, quebra de linha, tab...) -> 400 em name, nunca 500
     @ParameterizedTest
     @ValueSource(strings = {"Ana\u0000Souza", "Ana\nSouza", "Ana\r\nSouza", "Ana\tSouza", "Ana\u007FSouza"})
     void rejectsNameWithControlCharacter(String name) throws Exception {
@@ -323,7 +323,7 @@ class EmployeeControllerPostTest {
         verifyNoInteractions(registerEmployeeUseCase);
     }
 
-    // R001-07 CA-02: missing, ADMIN, lower case or unknown role -> field error (not a parse failure)
+    // R001-07 CA-02: role ausente, ADMIN, minúsculo ou desconhecido -> erro de campo (não falha de parse)
     @ParameterizedTest
     @MethodSource("invalidRoles")
     void rejectsMissingOrAdminRole(Object role) throws Exception {
@@ -345,7 +345,7 @@ class EmployeeControllerPostTest {
         expectProblem(postBody(validBody()), 409);
     }
 
-    // R001-02 CA-03: id generation exhausted -> generic 500 without internal detail
+    // R001-02 CA-03: geração de id esgotada -> 500 genérico sem detalhe interno
     @Test
     void idGenerationFailureReturnsGeneric500() throws Exception {
         when(registerEmployeeUseCase.register(any())).thenThrow(new EmployeeIdGenerationException());
@@ -357,7 +357,7 @@ class EmployeeControllerPostTest {
             .andExpect(jsonPath("$.errors").doesNotExist());
     }
 
-    // R001-06 CA-02 (defence in depth): the domain/application rejection also becomes a field error
+    // R001-06 CA-02 (defesa em profundidade): a rejeição do domínio/aplicação também vira erro de campo
     @Test
     void domainValidationErrorBecomesFieldError() throws Exception {
         when(registerEmployeeUseCase.register(any())).thenThrow(
@@ -369,7 +369,7 @@ class EmployeeControllerPostTest {
         result.andExpect(jsonPath("$.errors[0].message").value("Departamento não permitido."));
     }
 
-    // R001-08: only JSON is accepted as body
+    // R001-08: só JSON é aceito como corpo
     @Test
     void rejectsNonJsonContentType() throws Exception {
         mockMvc.perform(post("/employees").contentType(MediaType.TEXT_PLAIN).content("Ana Souza"))

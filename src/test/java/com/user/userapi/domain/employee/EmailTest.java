@@ -33,7 +33,7 @@ class EmailTest {
         assertThat(Email.of("ANA@itau-unibanco.com.br", DOMAIN)).isEqualTo(Email.of("ana@itau-unibanco.com.br", DOMAIN));
     }
 
-    // R001-04 CA-03: only the exact domain is accepted
+    // R001-04 CA-03: só o domínio exato é aceito
     @ParameterizedTest
     @ValueSource(strings = {
         "ana@rh.itau-unibanco.com.br",
@@ -47,7 +47,7 @@ class EmailTest {
         assertRejected(raw, DOMAIN);
     }
 
-    // R001-04 CA-04: the allowed domain is configurable (and normalized as well)
+    // R001-04 CA-04: o domínio permitido é configurável (e também normalizado)
     @Test
     void acceptsConfiguredDomain() {
         assertThat(Email.of("ana@example.com", "example.com").value()).isEqualTo("ana@example.com");
@@ -55,7 +55,7 @@ class EmailTest {
         assertRejected("ana@itau-unibanco.com.br", "example.com");
     }
 
-    // Decision: maximum length 254 characters (local part 64 + "@" + 189-character domain = 254)
+    // Decisão: tamanho máximo de 254 caracteres (parte local 64 + "@" + domínio de 189 caracteres = 254)
     @Test
     void acceptsExactly254Characters() {
         String domain = "b".repeat(63) + "." + "b".repeat(63) + "." + "c".repeat(57) + ".com";
@@ -65,7 +65,7 @@ class EmailTest {
         assertThat(Email.of(raw, domain).value()).isEqualTo(raw);
     }
 
-    // Decision: maximum length 254 characters
+    // Decisão: tamanho máximo de 254 caracteres
     @Test
     void rejectsLongerThan254() {
         String domain = "b".repeat(63) + "." + "b".repeat(63) + "." + "c".repeat(58) + ".com";
@@ -75,7 +75,7 @@ class EmailTest {
         assertRejected(raw, domain);
     }
 
-    // Design: local part 1-64 characters in [a-z0-9._%+-]
+    // Design: parte local com 1-64 caracteres em [a-z0-9._%+-]
     @ParameterizedTest
     @ValueSource(strings = {
         "a@itau-unibanco.com.br",
@@ -93,20 +93,20 @@ class EmailTest {
         assertThat(Email.of(raw, DOMAIN).value()).isEqualTo(raw);
     }
 
-    // R001-04 CA-01: missing, blank or malformed e-mail
+    // R001-04 CA-01: e-mail ausente, vazio ou malformado
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {
         "   ",
-        "ana.itau-unibanco.com.br",        // no @
-        "ana@x@itau-unibanco.com.br",      // two @
+        "ana.itau-unibanco.com.br",        // sem @
+        "ana@x@itau-unibanco.com.br",      // dois @
         "ana@@itau-unibanco.com.br",
-        "@itau-unibanco.com.br",           // empty local part
-        ".ana@itau-unibanco.com.br",       // dot at the start
-        "ana.@itau-unibanco.com.br",       // dot at the end
-        "an..a@itau-unibanco.com.br",      // consecutive dots
-        "ana souza@itau-unibanco.com.br",  // inner space
-        "ana#x@itau-unibanco.com.br",      // character outside the allowed set
+        "@itau-unibanco.com.br",           // parte local vazia
+        ".ana@itau-unibanco.com.br",       // ponto no início
+        "ana.@itau-unibanco.com.br",       // ponto no fim
+        "an..a@itau-unibanco.com.br",      // pontos consecutivos
+        "ana souza@itau-unibanco.com.br",  // espaço interno
+        "ana#x@itau-unibanco.com.br",      // caractere fora do conjunto permitido
         "ana\"x@itau-unibanco.com.br",
         "ana@"
     })

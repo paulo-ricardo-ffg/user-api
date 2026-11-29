@@ -98,7 +98,7 @@ class RegisterEmployeeServiceTest {
         assertThat(result.version()).isNull();
     }
 
-    // Design, cadastro flow: department and e-mail are validated before any id is generated
+    // Design, fluxo de cadastro: departamento e e-mail são validados antes de gerar qualquer id
     @Test
     void validatesDepartmentAndEmailBeforeGeneratingId() {
         departmentAndEmailAreFree();
@@ -116,7 +116,7 @@ class RegisterEmployeeServiceTest {
         order.verify(employeeRepository).saveNew(any());
     }
 
-    // R001-02 CA-02: generated id already exists -> another one is generated
+    // R001-02 CA-02: id gerado já existe -> outro é gerado
     @Test
     void retriesWhenGeneratedIdExists() {
         departmentAndEmailAreFree();
@@ -132,7 +132,7 @@ class RegisterEmployeeServiceTest {
         verify(employeeRepository, times(1)).saveNew(any());
     }
 
-    // R001-02 CA-02: race detected by the primary key on save -> another id is generated
+    // R001-02 CA-02: corrida detectada pela chave primária ao salvar -> outro id é gerado
     @Test
     void retriesWhenSaveReportsIdConflict() {
         departmentAndEmailAreFree();
@@ -149,7 +149,7 @@ class RegisterEmployeeServiceTest {
         verify(employeeRepository, times(2)).saveNew(any());
     }
 
-    // R001-02 CA-03: all 10 attempts collide -> generic failure and nothing is saved
+    // R001-02 CA-03: as 10 tentativas colidem -> falha genérica e nada é salvo
     @Test
     void failsAfterTenCollisionsWithoutSaving() {
         departmentAndEmailAreFree();
@@ -163,7 +163,7 @@ class RegisterEmployeeServiceTest {
         verify(employeeRepository, never()).saveNew(any());
     }
 
-    // R001-02 CA-03 + design decision: pre-check collisions and PK collisions both count towards the limit of 10
+    // R001-02 CA-03 + decisão do design: colisões na pré-checagem e na PK contam para o limite de 10
     @Test
     void failsAfterTenMixedCollisions() {
         departmentAndEmailAreFree();
@@ -178,8 +178,8 @@ class RegisterEmployeeServiceTest {
         verify(employeeRepository, times(5)).saveNew(any());
     }
 
-    // R001-05 CA-01, CA-02: e-mail already used (the port checks active and inactive employees),
-    // compared after normalization (upper case input)
+    // R001-05 CA-01, CA-02: e-mail já usado (a porta verifica funcionários ativos e inativos),
+    // comparado após a normalização (entrada em maiúsculas)
     @Test
     void rejectsEmailAlreadyUsedByActiveOrInactive() {
         when(departmentRepository.existsByName("Tecnologia")).thenReturn(true);
@@ -194,7 +194,7 @@ class RegisterEmployeeServiceTest {
         verify(employeeRepository, never()).saveNew(any());
     }
 
-    // R001-06 CA-02: department outside the list -> 400 on field "department", nothing saved
+    // R001-06 CA-02: departamento fora da lista -> 400 no campo "department", nada é salvo
     @Test
     void rejectsUnknownDepartment() {
         when(departmentRepository.existsByName("tecnologia")).thenReturn(false);
@@ -210,7 +210,7 @@ class RegisterEmployeeServiceTest {
         verify(employeeRepository, never()).saveNew(any());
     }
 
-    // R001-04 CA-03: e-mail outside the exact domain is rejected before touching any port
+    // R001-04 CA-03: e-mail fora do domínio exato é rejeitado antes de tocar em qualquer porta
     @Test
     void rejectsEmailFromSubdomainWithoutTouchingPorts() {
         RegisterEmployeeCommand command =
@@ -223,7 +223,7 @@ class RegisterEmployeeServiceTest {
         verifyNoInteractions(departmentRepository, employeeRepository, idGenerator);
     }
 
-    // R001-04 CA-04: the configured domain is honoured by the service
+    // R001-04 CA-04: o domínio configurado é respeitado pelo serviço
     @Test
     void acceptsEmailFromConfiguredDomain() {
         RegisterEmployeeService otherDomainService =
@@ -242,12 +242,12 @@ class RegisterEmployeeServiceTest {
         assertThat(result.role()).isEqualTo(Role.MANAGER);
     }
 
-    // R001-03 CA-02: invalid name is rejected by the aggregate and nothing is saved
+    // R001-03 CA-02: nome inválido é rejeitado pelo agregado e nada é salvo
     @Test
     void rejectsInvalidNameWithoutSaving() {
         when(departmentRepository.existsByName("Tecnologia")).thenReturn(true);
         when(employeeRepository.existsByEmail(any())).thenReturn(false);
-        // the name is validated inside Employee.register, which happens after an id is generated
+        // o nome é validado dentro de Employee.register, que acontece depois de gerar um id
         lenient().when(idGenerator.next()).thenReturn(ID_1);
         lenient().when(employeeRepository.existsById(ID_1)).thenReturn(false);
         RegisterEmployeeCommand command =

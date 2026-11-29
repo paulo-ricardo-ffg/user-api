@@ -42,8 +42,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 /**
- * T13: translation of database errors, paging/sorting and logical deletion, with the Spring Data
- * repository mocked (no Spring context, R001-16 CA-02).
+ * T13: tradução de erros do banco, paginação/ordenação e exclusão lógica, com o repositório do Spring Data
+ * mockado (sem contexto Spring, R001-16 CA-02).
  */
 @ExtendWith(MockitoExtension.class)
 class EmployeePersistenceAdapterTest {
@@ -75,14 +75,14 @@ class EmployeePersistenceAdapterTest {
             new Department("Tecnologia"), Role.COORD, status, CREATED, UPDATED, version);
     }
 
-    /** Same shape Spring produces when Hibernate reports a constraint violation. */
+    /** Mesmo formato que o Spring produz quando o Hibernate informa uma violação de constraint. */
     private static DataIntegrityViolationException violationOf(String constraintName) {
         ConstraintViolationException cause = new ConstraintViolationException(
             "could not execute statement", new SQLException("duplicate key value", "23505"), constraintName);
         return new DataIntegrityViolationException("could not execute statement", cause);
     }
 
-    // R001-05 CA-03: the unique constraint on e-mail becomes the application exception (-> 409)
+    // R001-05 CA-03: a constraint unique do e-mail vira a exceção da aplicação (-> 409)
     @Test
     void emailUniqueViolationBecomesEmailAlreadyInUse() {
         when(repository.saveAndFlush(any())).thenThrow(violationOf("uk_employees_email"));
@@ -91,7 +91,7 @@ class EmployeePersistenceAdapterTest {
             .isInstanceOf(EmailAlreadyInUseException.class);
     }
 
-    // R001-02 CA-02: primary key collision becomes the exception handled by the retry loop
+    // R001-02 CA-02: colisão de chave primária vira a exceção tratada pelo laço de novas tentativas
     @Test
     void primaryKeyViolationBecomesIdAlreadyExists() {
         when(repository.saveAndFlush(any())).thenThrow(violationOf("pk_employees"));
@@ -100,7 +100,7 @@ class EmployeePersistenceAdapterTest {
             .isInstanceOf(EmployeeIdAlreadyExistsException.class);
     }
 
-    // Design: the constraint name comparison ignores upper/lower case
+    // Design: a comparação do nome da constraint ignora maiúsculas/minúsculas
     @ParameterizedTest
     @ValueSource(strings = {"UK_EMPLOYEES_EMAIL", "Uk_Employees_Email"})
     void emailConstraintNameIsComparedIgnoringCase(String constraintName) {
@@ -110,7 +110,7 @@ class EmployeePersistenceAdapterTest {
             .isInstanceOf(EmailAlreadyInUseException.class);
     }
 
-    // Design: the constraint name comparison ignores upper/lower case
+    // Design: a comparação do nome da constraint ignora maiúsculas/minúsculas
     @ParameterizedTest
     @ValueSource(strings = {"PK_EMPLOYEES", "Pk_Employees"})
     void primaryKeyConstraintNameIsComparedIgnoringCase(String constraintName) {
@@ -120,7 +120,7 @@ class EmployeePersistenceAdapterTest {
             .isInstanceOf(EmployeeIdAlreadyExistsException.class);
     }
 
-    // Design: any other violation is rethrown unchanged (-> generic 500)
+    // Design: qualquer outra violação é relançada sem alteração (-> 500 genérico)
     @ParameterizedTest
     @ValueSource(strings = {"fk_employees_department", "ck_employees_name_length", "uk_employees_email_old"})
     void otherConstraintViolationIsRethrown(String constraintName) {
@@ -130,7 +130,7 @@ class EmployeePersistenceAdapterTest {
         assertThatThrownBy(() -> adapter.saveNew(newEmployee())).isSameAs(violation);
     }
 
-    // Design: a violation without a Hibernate cause (no constraint name) is rethrown unchanged
+    // Design: violação sem causa do Hibernate (sem nome de constraint) é relançada sem alteração
     @Test
     void violationWithoutConstraintNameIsRethrown() {
         DataIntegrityViolationException violation = new DataIntegrityViolationException("not null violation");
@@ -139,7 +139,7 @@ class EmployeePersistenceAdapterTest {
         assertThatThrownBy(() -> adapter.saveNew(newEmployee())).isSameAs(violation);
     }
 
-    // R001-08 CA-01: saving a new employee returns the persisted state (version assigned by the database)
+    // R001-08 CA-01: salvar um funcionário novo devolve o estado persistido (version atribuída pelo banco)
     @Test
     void saveNewPersistsAndReturnsSavedState() {
         when(repository.saveAndFlush(any())).thenAnswer(invocation -> {
@@ -160,7 +160,7 @@ class EmployeePersistenceAdapterTest {
         assertThat(saved.version()).isZero();
     }
 
-    // R001-11 CA-05: optimistic locking failure becomes the application exception (-> 409)
+    // R001-11 CA-05: falha de bloqueio otimista vira a exceção da aplicação (-> 409)
     @Test
     void optimisticLockBecomesConcurrentUpdate() {
         Employee employee = persistedEmployee("123456789", "Ana Souza", EmployeeStatus.ACTIVE, 3L);
@@ -171,7 +171,7 @@ class EmployeePersistenceAdapterTest {
             .isInstanceOf(EmployeeConcurrentUpdateException.class);
     }
 
-    // R001-11 CA-04: deactivation is saved through update and nothing is ever deleted
+    // R001-11 CA-04: a desativação é salva via update e nada é apagado
     @Test
     @SuppressWarnings("unchecked")
     void updateNeverDeletes() {
@@ -201,7 +201,7 @@ class EmployeePersistenceAdapterTest {
         verify(repository, never()).deleteAllByIdInBatch(anyIterable());
     }
 
-    // R001-10 CA-04, CA-05: paging and stable sort (name, then id, ascending) are delegated to the database
+    // R001-10 CA-04, CA-05: paginação e ordenação estável (nome, depois id, crescente) ficam a cargo do banco
     @Test
     @SuppressWarnings("unchecked")
     void searchSortsByNameThenId() {
@@ -228,7 +228,7 @@ class EmployeePersistenceAdapterTest {
         assertThat(result.items()).extracting(Employee::version).containsExactly(0L, 1L);
     }
 
-    // R001-09 CA-02: an empty page becomes an empty result with the filtered total
+    // R001-09 CA-02: página vazia vira resultado vazio com o total filtrado
     @Test
     @SuppressWarnings("unchecked")
     void searchWithoutMatchesReturnsEmptyResult() {
@@ -244,7 +244,7 @@ class EmployeePersistenceAdapterTest {
         assertThat(result.size()).isEqualTo(20);
     }
 
-    // R001-05: existence by e-mail uses the normalized value (any status)
+    // R001-05: a existência por e-mail usa o valor normalizado (qualquer status)
     @Test
     void existsByEmailUsesNormalizedValue() {
         when(repository.existsByEmail("ana.souza@itau-unibanco.com.br")).thenReturn(true);
@@ -252,7 +252,7 @@ class EmployeePersistenceAdapterTest {
         assertThat(adapter.existsByEmail(Email.of(" Ana.Souza@ITAU-UNIBANCO.COM.BR ", DOMAIN))).isTrue();
     }
 
-    // R001-02 CA-02: existence by id delegates to the primary key lookup
+    // R001-02 CA-02: a existência por id delega à busca por chave primária
     @Test
     void existsByIdDelegatesToRepository() {
         when(repository.existsById("123456789")).thenReturn(true);
@@ -262,7 +262,7 @@ class EmployeePersistenceAdapterTest {
         assertThat(adapter.existsById(EmployeeId.of("987654321"))).isFalse();
     }
 
-    // R001-11 CA-01: findById converts the entity to the domain model
+    // R001-11 CA-01: findById converte a entidade para o modelo de domínio
     @Test
     void findByIdConvertsEntityToDomain() {
         Employee stored = persistedEmployee("123456789", "Ana Souza", EmployeeStatus.INACTIVE, 2L);

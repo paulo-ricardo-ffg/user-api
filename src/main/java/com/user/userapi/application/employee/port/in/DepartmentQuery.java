@@ -1,7 +1,7 @@
 package com.user.userapi.application.employee.port.in;
 
 /**
- * Checks whether a department name belongs to the allowed list (exact match).
+ * Verifica se um nome de departamento pertence à lista permitida (comparação exata).
  */
 public interface DepartmentQuery {
 

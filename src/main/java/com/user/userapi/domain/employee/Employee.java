@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.Objects;
 
 /**
- * Employee aggregate root. State changes only through intention-revealing methods.
+ * Raiz do agregado funcionário. O estado só muda por métodos que revelam a intenção.
  */
 public final class Employee {
 
@@ -35,7 +35,7 @@ public final class Employee {
     }
 
     /**
-     * Registers a new employee: ACTIVE, both dates equal to {@code now}, not persisted yet (no version).
+     * Cadastra um novo funcionário: ACTIVE, as duas datas iguais a {@code now}, ainda não persistido (sem versão).
      */
     public static Employee register(EmployeeId id, String name, Email email, Department department, Role role,
                                     Instant now) {
@@ -43,7 +43,7 @@ public final class Employee {
     }
 
     /**
-     * Rebuilds an already persisted employee, revalidating the invariants without changing any attribute.
+     * Reconstrói um funcionário já persistido, validando de novo as invariantes sem alterar nenhum atributo.
      */
     public static Employee restore(EmployeeId id, String name, Email email, Department department, Role role,
                                    EmployeeStatus status, Instant createdAt, Instant updatedAt, Long version) {

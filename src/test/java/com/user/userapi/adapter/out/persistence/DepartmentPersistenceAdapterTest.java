@@ -9,7 +9,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
- * T13: department membership is an exact lookup by primary key (R001-06).
+ * T13: pertencer a um departamento é uma busca exata pela chave primária (R001-06).
  */
 @ExtendWith(MockitoExtension.class)
 class DepartmentPersistenceAdapterTest {
@@ -17,7 +17,7 @@ class DepartmentPersistenceAdapterTest {
     @Mock
     private DepartmentJpaRepository repository;
 
-    // R001-06 CA-01, CA-02: exact match, no normalization of the given name
+    // R001-06 CA-01, CA-02: correspondência exata, sem normalizar o nome informado
     @Test
     void existsByNameUsesExactPrimaryKeyLookup() {
         when(repository.existsById("Tecnologia")).thenReturn(true);

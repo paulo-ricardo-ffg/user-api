@@ -29,11 +29,11 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * T23: whole application against a real PostgreSQL (Testcontainers). Replaces the Initializr
- * {@code UserApiApplicationTests} (design, Dúvida 2 = B).
+ * T23: a aplicação inteira contra um PostgreSQL real (Testcontainers). Substitui o
+ * {@code UserApiApplicationTests} do Initializr (design, Dúvida 2 = B).
  *
- * <p>Each test only looks at the records it created (filter by its own unique e-mail), so the tests do not
- * depend on each other nor on the default page size.
+ * <p>Cada teste só olha os registros que criou (filtra pelo próprio e-mail único), para que os testes não
+ * dependam uns dos outros nem do tamanho de página padrão.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
@@ -47,7 +47,7 @@ class UserApiApplicationIT {
     private static final String METHOD_NOT_ALLOWED_TITLE = "Método não permitido";
     private static final String BAD_REQUEST_TITLE = "Requisição inválida";
 
-    /** Fragments that must never reach a response body (R001-12 CA-01). */
+    /** Fragmentos que nunca podem chegar ao corpo de uma resposta (R001-12 CA-01). */
     private static final List<String> INTERNAL_FRAGMENTS = List.of(
         "Exception", "exception", "trace", "at com.", "at org.", "java.", "org.springframework", "org.hibernate",
         "SQL", "PSQL", "static resource", "No static");
@@ -70,7 +70,7 @@ class UserApiApplicationIT {
         return rest.postForEntity("/employees", new HttpEntity<>(json, headers), String.class);
     }
 
-    /** GET with an already encoded relative URI (no template expansion, so {@code %00} reaches the server). */
+    /** GET com URI relativa já codificada (sem expandir template, para {@code %00} chegar ao servidor). */
     private ResponseEntity<String> getRaw(String encodedRelativeUri) {
         return rest.exchange(RequestEntity.get(URI.create(encodedRelativeUri)).build(), String.class);
     }
@@ -105,7 +105,7 @@ class UserApiApplicationIT {
         assertThat(fields).contains(field);
     }
 
-    // R001-13 CA-01: Flyway creates the schema and Hibernate only validates it
+    // R001-13 CA-01: o Flyway cria o schema e o Hibernate só o valida
     @Test
     void contextLoadsWithMigrationsAndValidate() {
         MigrationInfo[] applied = flyway.info().applied();
@@ -115,7 +115,7 @@ class UserApiApplicationIT {
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
     }
 
-    // R001-08 CA-01, R001-09 CA-01, CA-06, R001-11 CA-01: POST -> GET -> DELETE -> GET default / INACTIVE
+    // R001-08 CA-01, R001-09 CA-01, CA-06, R001-11 CA-01: POST -> GET -> DELETE -> GET padrão / INACTIVE
     @Test
     void createListAndDeactivateEndToEnd() throws Exception {
         ResponseEntity<String> created = postEmployee("""
@@ -145,7 +145,7 @@ class UserApiApplicationIT {
         assertThat(deletedAgain.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 
-    // R001-05 CA-01, CA-03: the real stack answers 409 in Problem Details for a duplicated e-mail
+    // R001-05 CA-01, CA-03: a pilha real responde 409 em Problem Details para e-mail duplicado
     @Test
     void duplicateEmailReturns409EndToEnd() throws Exception {
         String json = """
@@ -164,7 +164,7 @@ class UserApiApplicationIT {
         assertThat(listedIds("/employees?email=bruno.lima.e2e@itau-unibanco.com.br")).hasSize(1);
     }
 
-    // R001-08 CA-02 with the real application.yaml (fail on unknown properties)
+    // R001-08 CA-02 com o application.yaml real (falha em propriedades desconhecidas)
     @Test
     void unknownPropertyIsRejectedEndToEnd() throws Exception {
         ResponseEntity<String> response = postEmployee("""
@@ -176,7 +176,7 @@ class UserApiApplicationIT {
         assertThat(listedIds("/employees?email=carla.dias.e2e")).isEmpty();
     }
 
-    // R001-11 CA-03: invalid id format -> 404 through the whole stack (never 400)
+    // R001-11 CA-03: formato de id inválido -> 404 pela pilha inteira (nunca 400)
     @ParameterizedTest
     @ValueSource(strings = {"abc", "12345678", "012345678"})
     void deleteWithInvalidFormatReturns404EndToEnd(String id) throws Exception {
@@ -185,7 +185,7 @@ class UserApiApplicationIT {
         assertProblem(response, HttpStatus.NOT_FOUND);
     }
 
-    // R001-10 CA-06: a huge page on the real database -> 200 with [] and the real total, never 500
+    // R001-10 CA-06: página enorme no banco real -> 200 com [] e o total real, nunca 500
     @Test
     void hugePageReturnsEmptyArrayEndToEnd() throws Exception {
         assertThat(postEmployee("""
@@ -207,7 +207,7 @@ class UserApiApplicationIT {
             .contains("page=0&size=100>; rel=\"prev\"");
     }
 
-    // R001-10 CA-06: the exact example of the spec, without filters
+    // R001-10 CA-06: o exemplo exato da spec, sem filtros
     @Test
     void hugePageWithoutFiltersReturns200EndToEnd() throws Exception {
         ResponseEntity<String> response = rest.getForEntity("/employees?page=21474837&size=100", String.class);
@@ -217,7 +217,7 @@ class UserApiApplicationIT {
         assertThat(response.getHeaders().getFirst("X-Total-Count")).matches("[0-9]+");
     }
 
-    // R001-12 CA-03: a route that does not exist -> our 404, in Portuguese
+    // R001-12 CA-03: rota inexistente -> nosso 404, em português
     @Test
     void unknownRouteReturnsOurNotFoundEndToEnd() throws Exception {
         ResponseEntity<String> response = rest.getForEntity("/inexistente", String.class);
@@ -228,7 +228,7 @@ class UserApiApplicationIT {
         assertThat(body.get("detail").asText()).doesNotContainIgnoringCase("resource").doesNotContain("No ");
     }
 
-    // R001-12 CA-03: GET /employees/{id} (target of Location until Phase 3) only accepts DELETE -> our 405
+    // R001-12 CA-03: GET /employees/{id} (destino do Location até a Fase 3) só aceita DELETE -> nosso 405
     @Test
     void getOnDeleteOnlyRouteReturnsOurMethodNotAllowedEndToEnd() throws Exception {
         ResponseEntity<String> response = rest.getForEntity("/employees/123456789", String.class);
@@ -240,7 +240,7 @@ class UserApiApplicationIT {
         assertThat(response.getHeaders().getAllow()).contains(HttpMethod.DELETE).doesNotContain(HttpMethod.GET);
     }
 
-    // R001-03 CA-04 on the real database: NUL or line break in the name -> 400 on name, never 500
+    // R001-03 CA-04 no banco real: NUL ou quebra de linha no nome -> 400 em name, nunca 500
     @ParameterizedTest
     @ValueSource(strings = {"Ana\\u0000Souza", "Ana\\nSouza"})
     void nameWithControlCharacterReturns400EndToEnd(String jsonEscapedName) throws Exception {
@@ -254,7 +254,7 @@ class UserApiApplicationIT {
         assertThat(listedIds("/employees?email=" + email)).isEmpty();
     }
 
-    // R001-09 CA-08 on the real database: %00 or line break in the name/e-mail filter -> 400, never 500
+    // R001-09 CA-08 no banco real: %00 ou quebra de linha no filtro de nome/e-mail -> 400, nunca 500
     @ParameterizedTest
     @ValueSource(strings = {"name=%00", "name=Ana%00", "email=%00", "name=Ana%0ASouza"})
     void filterWithControlCharacterReturns400EndToEnd(String query) throws Exception {
@@ -263,7 +263,7 @@ class UserApiApplicationIT {
         assertBadRequestOn(response, query.substring(0, query.indexOf('=')));
     }
 
-    // Design, correção 7: the fallback /error page never shows stack trace, message or exception
+    // Design, correção 7: a página de fallback /error nunca mostra stack trace, mensagem ou exceção
     @Test
     void errorEndpointDoesNotExposeInternals() {
         ResponseEntity<String> response = rest.getForEntity("/error?trace=true&message=true&errors=true",
@@ -277,7 +277,7 @@ class UserApiApplicationIT {
             .doesNotContain("java.");
     }
 
-    // Design, correção 7: server.error.* explicitly locked down in application.yaml (not just Boot defaults)
+    // Design, correção 7: server.error.* travado explicitamente no application.yaml (não só padrões do Boot)
     @Test
     void serverErrorPropertiesAreLockedDown() {
         assertThat(environment.getProperty("server.error.include-stacktrace")).isEqualTo("never");

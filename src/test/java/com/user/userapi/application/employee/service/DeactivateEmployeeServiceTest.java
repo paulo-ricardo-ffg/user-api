@@ -54,7 +54,7 @@ class DeactivateEmployeeServiceTest {
             new Department("Tecnologia"), Role.TEAM_MEMBER, status, CREATED, CREATED, 0L);
     }
 
-    // R001-11 CA-01: active employee becomes INACTIVE and is saved with update (never deleted, CA-04)
+    // R001-11 CA-01: funcionário ativo vira INACTIVE e é salvo com update (nunca apagado, CA-04)
     @Test
     void deactivatesActiveEmployee() {
         when(employeeRepository.findById(ID)).thenReturn(Optional.of(persisted(EmployeeStatus.ACTIVE)));
@@ -71,7 +71,7 @@ class DeactivateEmployeeServiceTest {
         verify(employeeRepository, never()).saveNew(any());
     }
 
-    // R001-11 CA-02: missing id -> not found, nothing updated
+    // R001-11 CA-02: id inexistente -> não encontrado, nada é atualizado
     @Test
     void notFoundWhenMissing() {
         when(employeeRepository.findById(ID)).thenReturn(Optional.empty());
@@ -82,7 +82,7 @@ class DeactivateEmployeeServiceTest {
         verify(employeeRepository, never()).update(any());
     }
 
-    // R001-11 CA-02: already inactive -> same answer as missing, nothing updated
+    // R001-11 CA-02: já inativo -> mesma resposta de inexistente, nada é atualizado
     @Test
     void notFoundWhenAlreadyInactive() {
         when(employeeRepository.findById(ID)).thenReturn(Optional.of(persisted(EmployeeStatus.INACTIVE)));
@@ -93,7 +93,7 @@ class DeactivateEmployeeServiceTest {
         verify(employeeRepository, never()).update(any());
     }
 
-    // R001-11 CA-03: id that is not 9 digits -> not found, repository is never queried
+    // R001-11 CA-03: id que não tem 9 dígitos -> não encontrado, o repositório nunca é consultado
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"12345678", "1234567890", "012345678", "abcdefghi", "12345678a"})
@@ -104,7 +104,7 @@ class DeactivateEmployeeServiceTest {
         verifyNoInteractions(employeeRepository);
     }
 
-    // R001-11 CA-05: version collision reported by the repository is propagated (-> 409)
+    // R001-11 CA-05: colisão de version informada pelo repositório é propagada (-> 409)
     @Test
     void propagatesConcurrentUpdate() {
         when(employeeRepository.findById(ID)).thenReturn(Optional.of(persisted(EmployeeStatus.ACTIVE)));

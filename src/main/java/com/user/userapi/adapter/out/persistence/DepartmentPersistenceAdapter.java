@@ -5,7 +5,7 @@ import java.util.Objects;
 import org.springframework.stereotype.Component;
 
 /**
- * Department membership: exact primary key lookup, no normalization.
+ * Pertencimento à lista de departamentos: busca exata pela chave primária, sem normalização.
  */
 @Component
 public class DepartmentPersistenceAdapter implements DepartmentRepository {

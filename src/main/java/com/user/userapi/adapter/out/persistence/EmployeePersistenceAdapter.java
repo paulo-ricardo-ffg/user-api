@@ -23,8 +23,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Component;
 
 /**
- * {@link EmployeeRepository} backed by Spring Data JPA. Each call runs in the repository's own transaction;
- * consistency relies on the database constraints and on the {@code @Version} column.
+ * {@link EmployeeRepository} implementado com Spring Data JPA. Cada chamada roda na transação do próprio
+ * repositório; a consistência depende das constraints do banco e da coluna {@code @Version}.
  */
 @Component
 public class EmployeePersistenceAdapter implements EmployeeRepository {
@@ -95,7 +95,7 @@ public class EmployeePersistenceAdapter implements EmployeeRepository {
             result.getTotalElements(), page.page(), page.size());
     }
 
-    /** Name of the violated constraint reported by Hibernate, or {@code null} when unknown. */
+    /** Nome da constraint violada informado pelo Hibernate, ou {@code null} quando desconhecido. */
     private static String constraintName(DataIntegrityViolationException violation) {
         Throwable cause = violation;
         while (cause != null) {

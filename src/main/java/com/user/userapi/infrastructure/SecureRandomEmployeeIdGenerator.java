@@ -7,7 +7,7 @@ import java.util.Objects;
 import java.util.random.RandomGenerator;
 
 /**
- * Draws a uniformly distributed 9-digit id in the range 100000000-999999999.
+ * Sorteia um id de 9 dígitos com distribuição uniforme no intervalo 100000000-999999999.
  */
 public class SecureRandomEmployeeIdGenerator implements EmployeeIdGenerator {
 

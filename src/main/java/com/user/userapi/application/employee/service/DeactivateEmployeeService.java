@@ -24,7 +24,7 @@ public class DeactivateEmployeeService implements DeactivateEmployeeUseCase {
         if (!EmployeeId.isValid(id)) {
             throw new EmployeeNotFoundException();
         }
-        // Phase 3: the authorization check goes here, before revealing whether the employee exists.
+        // Fase 3: a verificação de autorização entra aqui, antes de revelar se o funcionário existe.
         Employee employee = employeeRepository.findById(EmployeeId.of(id))
             .filter(Employee::isActive)
             .orElseThrow(EmployeeNotFoundException::new);

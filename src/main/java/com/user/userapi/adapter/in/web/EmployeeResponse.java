@@ -6,7 +6,7 @@ import com.user.userapi.domain.employee.Role;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * Employee as returned by the API (no dates, no version).
+ * Funcionário como a API o devolve (sem datas e sem versão).
  */
 @Schema(description = "Funcionário")
 public record EmployeeResponse(

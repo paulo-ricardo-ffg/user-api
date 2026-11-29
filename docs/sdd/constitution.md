@@ -42,6 +42,7 @@ D01 a D14 (ver `docs/sdd/prompt-mestre.md`, seção 2) nunca são cortados. Dife
 
 ## 8. Idioma
 - Código, endpoints e nomes de tabelas em inglês.
+- Comentários e Javadoc no código (principal e de testes) em português do Brasil (decisão do usuário em 29/11/2026). Nomes de classes, métodos e variáveis continuam em inglês.
 - Documentação, specs, commits e comunicação com o usuário em português.
 - Datas na documentação e nos status das specs no formato **DD/MM/AAAA** (ex.: 28/11/2026). No código e no banco, use os tipos de data padrão (ISO-8601).
 
