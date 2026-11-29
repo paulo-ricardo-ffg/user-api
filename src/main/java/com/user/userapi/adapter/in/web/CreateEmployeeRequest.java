@@ -1,0 +1,53 @@
+package com.user.userapi.adapter.in.web;
+
+import com.user.userapi.adapter.in.web.validation.CorporateEmail;
+import com.user.userapi.adapter.in.web.validation.KnownDepartment;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
+/**
+ * Body of {@code POST /employees}. Any other property (including {@code id} and {@code status}) is rejected
+ * by Jackson ({@code spring.jackson.deserialization.fail-on-unknown-properties}).
+ *
+ * <p>The compact constructor strips {@code name} and {@code email} before validation, so the size and format
+ * checks see the normalized value. {@code department} is kept as given (exact match). {@code role} is a
+ * {@code String} so that an invalid value becomes a field error together with the others.
+ */
+@Schema(description = "Dados para cadastrar um funcionário")
+public record CreateEmployeeRequest(
+
+    @Schema(description = "Nome (2 a 100 caracteres, sem espaços nas pontas)", example = "Ana Souza")
+    @NotBlank(message = "O nome é obrigatório.")
+    @Size(min = 2, max = 100, message = "O nome deve ter entre 2 e 100 caracteres.")
+    String name,
+
+    @Schema(description = "E-mail do domínio corporativo configurado", example = "ana.souza@itau-unibanco.com.br")
+    @NotBlank(message = "O e-mail é obrigatório.")
+    @Size(max = 254, message = "O e-mail deve ter no máximo 254 caracteres.")
+    @Email(message = "O e-mail tem formato inválido.")
+    @CorporateEmail
+    String email,
+
+    @Schema(description = "Departamento, exatamente como na lista",
+        allowableValues = {"Arquitetura", "E-commerce", "Tecnologia", "Recursos Humanos"}, example = "Tecnologia")
+    @NotBlank(message = "O departamento é obrigatório.")
+    @KnownDepartment
+    String department,
+
+    @Schema(description = "Cargo", allowableValues = {"TEAM_MEMBER", "COORD", "MANAGER"}, example = "TEAM_MEMBER")
+    @NotBlank(message = "O cargo é obrigatório.")
+    @Pattern(regexp = "TEAM_MEMBER|COORD|MANAGER", message = "O cargo deve ser TEAM_MEMBER, COORD ou MANAGER.")
+    String role) {
+
+    public CreateEmployeeRequest {
+        name = strip(name);
+        email = strip(email);
+    }
+
+    private static String strip(String value) {
+        return value == null ? null : value.strip();
+    }
+}

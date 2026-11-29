@@ -63,29 +63,20 @@ class ArchitectureTest {
         .that().resideInAPackage(APPLICATION)
         .should().dependOnClassesThat().resideInAPackage(INFRASTRUCTURE);
 
-    // TEMPORÁRIO: remover ao concluir a T15
-    // (adapter packages only exist after T12/T15; until then the rule has no classes to check)
     @ArchTest
     static final ArchRule adaptersDoNotDependOnInfrastructure = noClasses()
         .that().resideInAPackage(ADAPTER)
-        .should().dependOnClassesThat().resideInAPackage(INFRASTRUCTURE)
-        .allowEmptyShould(true);
+        .should().dependOnClassesThat().resideInAPackage(INFRASTRUCTURE);
 
-    // TEMPORÁRIO: remover ao concluir a T15
-    // (adapter.in.web only exists after T15; until then the rule has no classes to check)
     @ArchTest
     static final ArchRule inboundAdaptersDoNotDependOnOutboundAdapters = noClasses()
         .that().resideInAPackage(ADAPTER_IN)
         .should().dependOnClassesThat().resideInAPackage(ADAPTER_OUT)
-        .because("adapters must not depend on each other")
-        .allowEmptyShould(true);
+        .because("adapters must not depend on each other");
 
-    // TEMPORÁRIO: remover ao concluir a T15
-    // (adapter.out.persistence only exists after T12; until then the rule has no classes to check)
     @ArchTest
     static final ArchRule outboundAdaptersDoNotDependOnInboundAdapters = noClasses()
         .that().resideInAPackage(ADAPTER_OUT)
         .should().dependOnClassesThat().resideInAPackage(ADAPTER_IN)
-        .because("adapters must not depend on each other")
-        .allowEmptyShould(true);
+        .because("adapters must not depend on each other");
 }

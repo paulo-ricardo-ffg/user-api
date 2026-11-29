@@ -1,0 +1,184 @@
+package com.user.userapi.adapter.in.web;
+
+import com.user.userapi.adapter.in.web.validation.KnownDepartment;
+import com.user.userapi.application.employee.EmployeeSearchCriteria;
+import com.user.userapi.application.employee.PageQuery;
+import com.user.userapi.application.employee.PageResult;
+import com.user.userapi.application.employee.RegisterEmployeeCommand;
+import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ListEmployeesUseCase;
+import com.user.userapi.application.employee.port.in.RegisterEmployeeUseCase;
+import com.user.userapi.domain.employee.Employee;
+import com.user.userapi.domain.employee.EmployeeStatus;
+import com.user.userapi.domain.employee.Role;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
+import java.net.URI;
+import java.util.List;
+import java.util.Objects;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Employee endpoints. Converts DTOs to commands and domain objects to responses; no business rule here.
+ * Query parameter constraints are checked by Spring MVC's built-in method validation (no {@code @Validated}).
+ */
+@RestController
+@RequestMapping("/employees")
+@Tag(name = "Funcionários", description = "Cadastro, listagem e exclusão lógica de funcionários")
+public class EmployeeController {
+
+    static final String PATH = "/employees";
+    static final int DEFAULT_PAGE_SIZE = 20;
+
+    /** Query parameters preserved in the {@code Link} header (page and size are replaced). */
+    private static final List<String> FILTER_PARAMS = List.of("name", "email", "department", "role", "status");
+
+    private static final String PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON_VALUE;
+
+    private final RegisterEmployeeUseCase registerEmployeeUseCase;
+    private final ListEmployeesUseCase listEmployeesUseCase;
+    private final DeactivateEmployeeUseCase deactivateEmployeeUseCase;
+
+    public EmployeeController(RegisterEmployeeUseCase registerEmployeeUseCase,
+                              ListEmployeesUseCase listEmployeesUseCase,
+                              DeactivateEmployeeUseCase deactivateEmployeeUseCase) {
+        this.registerEmployeeUseCase = Objects.requireNonNull(registerEmployeeUseCase, "registerEmployeeUseCase");
+        this.listEmployeesUseCase = Objects.requireNonNull(listEmployeesUseCase, "listEmployeesUseCase");
+        this.deactivateEmployeeUseCase = Objects.requireNonNull(deactivateEmployeeUseCase,
+            "deactivateEmployeeUseCase");
+    }
+
+    @Operation(summary = "Cadastra um funcionário",
+        description = "Cria um funcionário ativo. A funcional (id) é gerada pelo sistema; qualquer propriedade "
+            + "além de name, email, department e role (inclusive id e status) é rejeitada com 400.")
+    @ApiResponse(responseCode = "201", description = "Funcionário cadastrado",
+        headers = @Header(name = HttpHeaders.LOCATION, description = "Caminho relativo do recurso criado",
+            schema = @Schema(type = "string", example = "/employees/123456789")),
+        content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+            schema = @Schema(implementation = EmployeeResponse.class)))
+    @ApiResponse(responseCode = "400",
+        description = "Validação, JSON malformado ou propriedade não permitida (lista em errors)",
+        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "409", description = "E-mail já cadastrado (inclusive por funcionário inativo)",
+        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "500", description = "Erro interno genérico",
+        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<EmployeeResponse> create(@Valid @RequestBody CreateEmployeeRequest request) {
+        Employee employee = registerEmployeeUseCase.register(new RegisterEmployeeCommand(
+            request.name(), request.email(), request.department(), Role.valueOf(request.role())));
+        return ResponseEntity.created(URI.create(PATH + "/" + employee.id().value()))
+            .body(EmployeeResponse.from(employee));
+    }
+
+    @Operation(summary = "Lista funcionários",
+        description = "Retorna um array simples, paginado e ordenado por nome e funcional. Sem status, lista só "
+            + "os ativos. Filtros combinados se somam (E).")
+    @ApiResponse(responseCode = "200", description = "Página de funcionários (pode ser vazia)",
+        headers = {
+            @Header(name = PaginationHeaders.TOTAL_COUNT, description = "Total de registros filtrados",
+                schema = @Schema(type = "integer")),
+            @Header(name = PaginationHeaders.PAGE, description = "Página pedida (começa em 0)",
+                schema = @Schema(type = "integer")),
+            @Header(name = PaginationHeaders.PAGE_SIZE, description = "Tamanho de página pedido",
+                schema = @Schema(type = "integer")),
+            @Header(name = HttpHeaders.LINK,
+                description = "Links relativos (RFC 8288) first, prev, next e last, preservando os filtros",
+                schema = @Schema(type = "string"))},
+        content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+            array = @ArraySchema(schema = @Schema(implementation = EmployeeResponse.class))))
+    @ApiResponse(responseCode = "400", description = "Parâmetro inválido (lista em errors)",
+        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "500", description = "Erro interno genérico",
+        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @GetMapping
+    public ResponseEntity<List<EmployeeResponse>> list(
+        @Parameter(description = "Nome contém (sem diferenciar maiúsculas e minúsculas), até 100 caracteres")
+        @RequestParam(name = "name", required = false)
+        @Size(max = 100, message = "O filtro de nome deve ter no máximo 100 caracteres.") String name,
+
+        @Parameter(description = "E-mail contém (sem diferenciar maiúsculas e minúsculas), até 254 caracteres")
+        @RequestParam(name = "email", required = false)
+        @Size(max = 254, message = "O filtro de e-mail deve ter no máximo 254 caracteres.") String email,
+
+        @Parameter(description = "Departamento exato, da lista",
+            schema = @Schema(allowableValues = {"Arquitetura", "E-commerce", "Tecnologia", "Recursos Humanos"}))
+        @RequestParam(name = "department", required = false) @KnownDepartment String department,
+
+        @Parameter(description = "Cargo exato")
+        @RequestParam(name = "role", required = false) Role role,
+
+        @Parameter(description = "Situação (padrão ACTIVE)")
+        @RequestParam(name = "status", required = false) EmployeeStatus status,
+
+        @Parameter(description = "Página, começando em 0")
+        @RequestParam(name = "page", defaultValue = "0")
+        @Min(value = 0, message = "A página deve ser maior ou igual a 0.") int page,
+
+        @Parameter(description = "Tamanho da página, de 1 a 100 (padrão 20)")
+        @RequestParam(name = "size", defaultValue = "" + DEFAULT_PAGE_SIZE)
+        @Min(value = 1, message = "O tamanho da página deve estar entre 1 e 100.")
+        @Max(value = PageQuery.MAX_SIZE, message = "O tamanho da página deve estar entre 1 e 100.") int size,
+
+        @Parameter(hidden = true) HttpServletRequest request) {
+
+        PageResult<Employee> result = listEmployeesUseCase.list(
+            new EmployeeSearchCriteria(name, email, department, role, status), new PageQuery(page, size));
+
+        HttpHeaders headers = PaginationHeaders.of(request.getRequestURI(), filterParams(request), result);
+        List<EmployeeResponse> body = result.items().stream().map(EmployeeResponse::from).toList();
+        return ResponseEntity.ok().headers(headers).body(body);
+    }
+
+    @Operation(summary = "Desativa um funcionário (exclusão lógica)",
+        description = "Muda a situação para INACTIVE; o registro nunca é apagado. Funcional inexistente, já "
+            + "inativa ou com formato inválido responde 404.")
+    @ApiResponse(responseCode = "204", description = "Funcionário desativado")
+    @ApiResponse(responseCode = "404", description = "Funcionário inexistente, já inativo ou funcional inválida",
+        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "409", description = "Registro alterado por outra operação ao mesmo tempo",
+        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "500", description = "Erro interno genérico",
+        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deactivate(
+        @Parameter(description = "Funcional (9 dígitos)", example = "123456789") @PathVariable("id") String id) {
+        deactivateEmployeeUseCase.deactivate(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    private static MultiValueMap<String, String> filterParams(HttpServletRequest request) {
+        MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
+        for (String name : FILTER_PARAMS) {
+            String[] values = request.getParameterValues(name);
+            if (values != null) {
+                params.addAll(name, List.of(values));
+            }
+        }
+        return params;
+    }
+}
