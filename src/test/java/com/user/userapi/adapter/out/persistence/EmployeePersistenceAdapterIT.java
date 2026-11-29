@@ -321,6 +321,36 @@ class EmployeePersistenceAdapterIT {
         assertThat(none.totalElements()).isZero();
     }
 
+    // R001-10 CA-06: a page whose offset passes Integer.MAX_VALUE -> empty page with the real total, no exception
+    @Test
+    void hugePageReturnsEmptyResultWithRealTotal() {
+        saveSearchFixture();
+        EmployeeSearchCriteria active = new EmployeeSearchCriteria(null, null, null, null, null);
+
+        PageResult<Employee> huge = adapter.search(active, new PageQuery(21474837, 100));
+        PageResult<Employee> maxPage = adapter.search(active, new PageQuery(Integer.MAX_VALUE, 100));
+
+        assertThat(huge.items()).isEmpty();
+        assertThat(huge.totalElements()).isEqualTo(5);
+        assertThat(huge.page()).isEqualTo(21474837);
+        assertThat(huge.size()).isEqualTo(100);
+        assertThat(maxPage.items()).isEmpty();
+        assertThat(maxPage.totalElements()).isEqualTo(5);
+        assertThat(maxPage.page()).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    // R001-10 CA-06: an ordinary page beyond the last one (offset within int) keeps working
+    @Test
+    void pageBeyondLastReturnsEmptyResultWithRealTotal() {
+        saveSearchFixture();
+
+        PageResult<Employee> beyond = adapter.search(
+            new EmployeeSearchCriteria(null, null, "Tecnologia", null, null), new PageQuery(5, 20));
+
+        assertThat(beyond.items()).isEmpty();
+        assertThat(beyond.totalElements()).isEqualTo(2);
+    }
+
     // R001-10 CA-04: repeated names are ordered by id, always in the same order, across pages
     @Test
     void sortsByNameThenIdWithRepeatedNames() {

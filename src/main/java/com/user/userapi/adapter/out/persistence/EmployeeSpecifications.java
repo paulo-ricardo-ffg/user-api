@@ -35,9 +35,8 @@ final class EmployeeSpecifications {
             if (criteria.role() != null) {
                 predicates.add(cb.equal(root.get("role"), criteria.role()));
             }
-            if (criteria.status() != null) {
-                predicates.add(cb.equal(root.get("status"), criteria.status()));
-            }
+            // O status nunca é nulo: EmployeeSearchCriteria usa ACTIVE quando ele não é informado.
+            predicates.add(cb.equal(root.get("status"), criteria.status()));
             return cb.and(predicates.toArray(Predicate[]::new));
         };
     }

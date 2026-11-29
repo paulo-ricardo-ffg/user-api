@@ -52,6 +52,24 @@ class KnownDepartmentValidatorTest {
         assertThat(validator.isValid("Recursos Humanos", context)).isTrue();
     }
 
+    // R001-06 CA-04: more than 50 characters is invalid without querying the database
+    @ParameterizedTest
+    @ValueSource(ints = {51, 100, 1000})
+    void moreThanFiftyCharactersIsInvalidWithoutQuerying(int length) {
+        assertThat(validator.isValid("T".repeat(length), context)).isFalse();
+        verifyNoInteractions(departmentQuery);
+    }
+
+    // R001-06 CA-04: exactly 50 characters is still asked to the port (the limit is inclusive)
+    @Test
+    void fiftyCharactersIsStillAskedToThePort() {
+        String fifty = "T".repeat(50);
+        when(departmentQuery.exists(fifty)).thenReturn(false);
+
+        assertThat(validator.isValid(fifty, context)).isFalse();
+        verify(departmentQuery).exists(fifty);
+    }
+
     // R001-06 CA-02: the value is passed exactly as given (no trim, no case change)
     @ParameterizedTest
     @ValueSource(strings = {"tecnologia", "Ecommerce", " Tecnologia", "Financeiro"})

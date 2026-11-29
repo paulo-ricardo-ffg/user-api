@@ -8,6 +8,7 @@ import com.user.userapi.application.employee.RegisterEmployeeCommand;
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.ListEmployeesUseCase;
 import com.user.userapi.application.employee.port.in.RegisterEmployeeUseCase;
+import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeStatus;
 import com.user.userapi.domain.employee.Role;
@@ -23,6 +24,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.util.List;
@@ -47,7 +49,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Query parameter constraints are checked by Spring MVC's built-in method validation (no {@code @Validated}).
  */
 @RestController
-@RequestMapping("/employees")
+@RequestMapping(EmployeeController.PATH)
 @Tag(name = "Funcionários", description = "Cadastro, listagem e exclusão lógica de funcionários")
 public class EmployeeController {
 
@@ -58,6 +60,9 @@ public class EmployeeController {
     private static final List<String> FILTER_PARAMS = List.of("name", "email", "department", "role", "status");
 
     private static final String PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON_VALUE;
+
+    /** Texto sem caracteres de controle ({@code \p{Cc}}), como NUL, tabulação e quebra de linha. */
+    static final String NO_CONTROL_CHARACTERS = "[^\\p{Cc}]*";
 
     private final RegisterEmployeeUseCase registerEmployeeUseCase;
     private final ListEmployeesUseCase listEmployeesUseCase;
@@ -119,15 +124,21 @@ public class EmployeeController {
     public ResponseEntity<List<EmployeeResponse>> list(
         @Parameter(description = "Nome contém (sem diferenciar maiúsculas e minúsculas), até 100 caracteres")
         @RequestParam(name = "name", required = false)
-        @Size(max = 100, message = "O filtro de nome deve ter no máximo 100 caracteres.") String name,
+        @Size(max = 100, message = "O filtro de nome deve ter no máximo 100 caracteres.")
+        @Pattern(regexp = NO_CONTROL_CHARACTERS,
+            message = "O filtro de nome não pode conter caracteres de controle.") String name,
 
         @Parameter(description = "E-mail contém (sem diferenciar maiúsculas e minúsculas), até 254 caracteres")
         @RequestParam(name = "email", required = false)
-        @Size(max = 254, message = "O filtro de e-mail deve ter no máximo 254 caracteres.") String email,
+        @Size(max = 254, message = "O filtro de e-mail deve ter no máximo 254 caracteres.")
+        @Pattern(regexp = NO_CONTROL_CHARACTERS,
+            message = "O filtro de e-mail não pode conter caracteres de controle.") String email,
 
         @Parameter(description = "Departamento exato, da lista",
             schema = @Schema(allowableValues = {"Arquitetura", "E-commerce", "Tecnologia", "Recursos Humanos"}))
-        @RequestParam(name = "department", required = false) @KnownDepartment String department,
+        @RequestParam(name = "department", required = false)
+        @Size(max = Department.MAX_LENGTH, message = "O departamento deve ter no máximo 50 caracteres.")
+        @KnownDepartment String department,
 
         @Parameter(description = "Cargo exato")
         @RequestParam(name = "role", required = false) Role role,
@@ -149,7 +160,9 @@ public class EmployeeController {
         PageResult<Employee> result = listEmployeesUseCase.list(
             new EmployeeSearchCriteria(name, email, department, role, status), new PageQuery(page, size));
 
-        HttpHeaders headers = PaginationHeaders.of(request.getRequestURI(), filterParams(request), result);
+        // Caminho fixo da rota, e não request.getRequestURI(): parâmetros de matriz ou outra grafia do caminho
+        // nunca chegam ao Link (design, correção 5).
+        HttpHeaders headers = PaginationHeaders.of(PATH, filterParams(request), result);
         List<EmployeeResponse> body = result.items().stream().map(EmployeeResponse::from).toList();
         return ResponseEntity.ok().headers(headers).body(body);
     }

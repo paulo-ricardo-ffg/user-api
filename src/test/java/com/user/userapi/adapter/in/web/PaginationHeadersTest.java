@@ -133,12 +133,29 @@ class PaginationHeadersTest {
     }
 
     // Design ("Decisões internas"): page beyond the last -> last keeps pointing to the real last page
+    // R001-10 CA-06 (revisão de 29/11/2026): prev never goes past the real last page (min(page - 1, last))
     @Test
     void pageBeyondLastKeepsRealLastPage() {
         Map<String, String> links = links(PaginationHeaders.of(PATH, new LinkedMultiValueMap<>(), page(45, 5, 20)));
 
         assertThat(links).doesNotContainKey("next");
         assertThat(query(links.get("last"))).containsEntry("page", "2");
+        assertThat(query(links.get("prev"))).containsEntry("page", "2");
+    }
+
+    // R001-10 CA-06: a huge page (offset above Integer.MAX_VALUE) keeps prev and last on the real last page
+    @Test
+    void hugePageKeepsPrevAndLastOnRealLastPage() {
+        PageResult<String> result = new PageResult<>(List.of(), 45, 21474837, 100);
+
+        HttpHeaders headers = PaginationHeaders.of(PATH, new LinkedMultiValueMap<>(), result);
+
+        Map<String, String> links = links(headers);
+        assertThat(links.keySet()).containsExactly("first", "prev", "last");
+        assertThat(query(links.get("prev"))).containsEntry("page", "0");
+        assertThat(query(links.get("last"))).containsEntry("page", "0");
+        assertThat(headers.getFirst("X-Total-Count")).isEqualTo("45");
+        assertThat(headers.getFirst("X-Page")).isEqualTo("21474837");
     }
 
     // Design: filter values with space, accent and reserved characters are encoded and decode back

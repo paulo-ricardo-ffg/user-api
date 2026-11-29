@@ -1,6 +1,7 @@
 package com.user.userapi.adapter.in.web.validation;
 
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
+import com.user.userapi.domain.employee.Department;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 import java.util.Objects;
@@ -21,6 +22,10 @@ public class KnownDepartmentValidator implements ConstraintValidator<KnownDepart
     public boolean isValid(String value, ConstraintValidatorContext context) {
         if (value == null || value.isBlank()) {
             return true;
+        }
+        // Acima do limite nenhum departamento pode existir: recusa sem consultar o banco (R001-06 CA-04).
+        if (value.length() > Department.MAX_LENGTH) {
+            return false;
         }
         return departmentQuery.exists(value);
     }

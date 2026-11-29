@@ -66,9 +66,11 @@ class EmployeeControllerDeleteTest {
         verify(deactivateEmployeeUseCase).deactivate("123456789");
     }
 
-    // R001-11 CA-02: missing employee -> 404
+    // R001-11 CA-02: missing employee -> 404. The inactive case is covered below: at this layer the use case
+    // reports "inactive" with the same EmployeeNotFoundException (a mock for it would repeat this test), and the
+    // domain exception, if it ever escapes, must produce the identical answer.
     @Test
-    void returns404WhenMissingOrInactive() throws Exception {
+    void returns404WhenMissing() throws Exception {
         doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate("123456789");
 
         expectProblem(mockMvc.perform(delete("/employees/{id}", "123456789")), 404);
@@ -89,13 +91,17 @@ class EmployeeControllerDeleteTest {
         assertThat(inactiveDetail).isEqualTo(missingDetail);
     }
 
-    // R001-11 CA-03: invalid format -> 404 (never 400, so the format does not leak)
+    // R001-11 CA-03: invalid format -> 404 (never 400, so the format does not leak).
+    // Note: the use case is mocked, so this test only proves that the path reaches the use case unchanged and
+    // that its EmployeeNotFoundException maps to 404. The format check itself is proved by
+    // DeactivateEmployeeServiceTest and, end to end, by UserApiApplicationIT#deleteWithInvalidFormatReturns404EndToEnd.
     @ParameterizedTest
     @ValueSource(strings = {"abc", "12345678", "1234567890", "012345678", "12345678a"})
     void returns404ForInvalidFormat(String id) throws Exception {
         doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate(id);
 
         expectProblem(mockMvc.perform(delete("/employees/{id}", id)), 404);
+        verify(deactivateEmployeeUseCase).deactivate(id);
     }
 
     // R001-11 CA-05

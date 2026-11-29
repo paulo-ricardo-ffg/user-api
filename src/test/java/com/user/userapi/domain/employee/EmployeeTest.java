@@ -76,6 +76,29 @@ class EmployeeTest {
         return Stream.of("Al", "a".repeat(100), "   " + "a".repeat(100) + "   ");
     }
 
+    // R001-03 CA-04: control characters (\p{Cc}) inside the name are rejected by the aggregate itself
+    @ParameterizedTest
+    @MethodSource("namesWithControlCharacters")
+    void rejectsNameWithControlCharacter(String name) {
+        assertThatThrownBy(() -> register(name))
+            .isInstanceOf(InvalidEmployeeDataException.class)
+            .satisfies(e -> assertThat(((InvalidEmployeeDataException) e).field()).isEqualTo("name"));
+    }
+
+    // R001-03 CA-04: restore revalidates the same rule
+    @Test
+    void restoreRejectsNameWithControlCharacter() {
+        assertThatThrownBy(() -> Employee.restore(ID, "Ana\u0000Souza", EMAIL, DEPARTMENT, Role.MANAGER,
+                EmployeeStatus.ACTIVE, CREATED, CREATED, 0L))
+            .isInstanceOf(InvalidEmployeeDataException.class)
+            .satisfies(e -> assertThat(((InvalidEmployeeDataException) e).field()).isEqualTo("name"));
+    }
+
+    static Stream<String> namesWithControlCharacters() {
+        return Stream.of("Ana\u0000Souza", "Ana\nSouza", "Ana\r\nSouza", "Ana\tSouza", "Ana\u007FSouza",
+            "Ana\u001BSouza");
+    }
+
     // Design: every argument of register is required (decision: only the exception type is asserted)
     @ParameterizedTest(name = "null {0}")
     @MethodSource("registerWithOneNullArgument")

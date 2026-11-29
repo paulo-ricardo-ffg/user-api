@@ -9,6 +9,7 @@ import com.user.userapi.domain.employee.InvalidEmployeeDataException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
@@ -22,6 +23,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.method.ParameterValidationResult;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,13 +33,14 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
- * Turns every error into Problem Details ({@code application/problem+json}).
+ * Converte todo erro em Problem Details ({@code application/problem+json}).
  *
- * <p>Responses only carry texts written here: messages of infrastructure exceptions, class names, SQL and
- * stack traces never reach the client. Every 400 has the title {@value #BAD_REQUEST_TITLE}; validation errors
- * carry the property {@code errors} = [{field, message}] with all problems found.
+ * <p>As respostas só levam textos escritos aqui: mensagens de exceções de infraestrutura, nomes de classes, SQL
+ * e stack traces nunca chegam ao cliente. Todo 400 tem o título {@value #BAD_REQUEST_TITLE}; erros de validação
+ * trazem a propriedade {@code errors} = [{field, message}] com todos os problemas encontrados.
  */
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
@@ -50,6 +53,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     static final String INVALID_VALUE_MESSAGE = "Valor inválido.";
     static final String NOT_FOUND_TITLE = "Recurso não encontrado";
     static final String NOT_FOUND_DETAIL = "Funcionário não encontrado.";
+    static final String ROUTE_NOT_FOUND_DETAIL = "A rota solicitada não existe.";
+    static final String METHOD_NOT_ALLOWED_TITLE = "Método não permitido";
+    static final String METHOD_NOT_ALLOWED_DETAIL = "O método %s não é aceito nesta rota.";
+    static final String METHOD_NOT_ALLOWED_GENERIC_DETAIL = "O método não é aceito nesta rota.";
     static final String CONFLICT_TITLE = "Conflito";
     static final String EMAIL_IN_USE_DETAIL = "E-mail já cadastrado.";
     static final String CONCURRENT_UPDATE_DETAIL = "O funcionário foi alterado por outra operação. Tente novamente.";
@@ -58,11 +65,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
-    /** One validation problem: the field (or query parameter) and a message written by us. */
+    /** Só ecoa o método na resposta se for um nome simples (letras maiúsculas), nunca texto arbitrário. */
+    private static final Pattern SAFE_METHOD = Pattern.compile("[A-Z]{1,20}");
+
+    /** Um problema de validação: o campo (ou parâmetro da query) e uma mensagem escrita por nós. */
     public record FieldViolation(String field, String message) {
     }
 
-    // ---- 400: Spring MVC exceptions (overrides of ResponseEntityExceptionHandler) ----
+    // ---- 400: exceções do Spring MVC (sobrescritas de ResponseEntityExceptionHandler) ----
 
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
@@ -114,7 +124,35 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(ex, problem, headers, HttpStatus.BAD_REQUEST, request);
     }
 
-    /** Every other 400 produced by Spring MVC also gets the common title. */
+    // ---- 404 e 405: rota inexistente ou método não aceito (R001-12 CA-03) ----
+
+    /** Rota que não existe: 404 com título e texto nossos, sem mencionar recurso estático. */
+    @Override
+    protected ResponseEntity<Object> handleNoResourceFoundException(NoResourceFoundException ex,
+                                                                    HttpHeaders headers, HttpStatusCode status,
+                                                                    WebRequest request) {
+        ProblemDetail problem = problem(HttpStatus.NOT_FOUND, NOT_FOUND_TITLE, ROUTE_NOT_FOUND_DETAIL);
+        return handleExceptionInternal(ex, problem, headers, HttpStatus.NOT_FOUND, request);
+    }
+
+    /**
+     * Rota que existe, mas não aceita o método: 405 com título e texto nossos. Os {@code headers} recebidos já
+     * trazem o {@code Allow} com os métodos aceitos, preenchido pelo Spring, e são repassados sem alteração.
+     */
+    @Override
+    protected ResponseEntity<Object> handleHttpRequestMethodNotSupported(HttpRequestMethodNotSupportedException ex,
+                                                                         HttpHeaders headers,
+                                                                         HttpStatusCode status,
+                                                                         WebRequest request) {
+        String method = ex.getMethod();
+        String detail = method != null && SAFE_METHOD.matcher(method).matches()
+            ? METHOD_NOT_ALLOWED_DETAIL.formatted(method)
+            : METHOD_NOT_ALLOWED_GENERIC_DETAIL;
+        ProblemDetail problem = problem(HttpStatus.METHOD_NOT_ALLOWED, METHOD_NOT_ALLOWED_TITLE, detail);
+        return handleExceptionInternal(ex, problem, headers, HttpStatus.METHOD_NOT_ALLOWED, request);
+    }
+
+    /** Todo outro 400 gerado pelo Spring MVC também recebe o título comum. */
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body, HttpHeaders headers,
                                                              HttpStatusCode statusCode, WebRequest request) {
@@ -126,14 +164,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return response;
     }
 
-    // ---- Domain and application exceptions ----
+    // ---- Exceções de domínio e de aplicação ----
 
     @ExceptionHandler(InvalidEmployeeDataException.class)
     ResponseEntity<ProblemDetail> handleInvalidEmployeeData(InvalidEmployeeDataException ex) {
         return respond(badRequest(VALIDATION_DETAIL, List.of(new FieldViolation(ex.field(), ex.getMessage()))));
     }
 
-    /** Missing and already inactive employees get the very same answer (no information leak). */
+    /** Funcionário inexistente e já inativo recebem exatamente a mesma resposta (sem vazar informação). */
     @ExceptionHandler({EmployeeNotFoundException.class, EmployeeAlreadyInactiveException.class})
     ResponseEntity<ProblemDetail> handleNotFound(RuntimeException ex) {
         return respond(problem(HttpStatus.NOT_FOUND, NOT_FOUND_TITLE, NOT_FOUND_DETAIL));
@@ -150,8 +188,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Anything else (including id generation exhausted): generic 500. The stack trace goes only to the server
-     * log, with the method and path; the request body and the query string are never logged.
+     * Qualquer outro erro (inclusive tentativas de gerar funcional esgotadas): 500 genérico. O stack trace vai
+     * só para o log do servidor, com o método e o caminho; o corpo da requisição e a query nunca são registrados.
      */
     @ExceptionHandler(Exception.class)
     ResponseEntity<ProblemDetail> handleUnexpected(Exception ex, HttpServletRequest request) {
@@ -159,7 +197,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return respond(problem(HttpStatus.INTERNAL_SERVER_ERROR, INTERNAL_ERROR_TITLE, INTERNAL_ERROR_DETAIL));
     }
 
-    // ---- Helpers ----
+    // ---- Auxiliares ----
 
     private static ResponseEntity<ProblemDetail> respond(ProblemDetail problem) {
         return ResponseEntity.status(problem.getStatus()).body(problem);
@@ -184,7 +222,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return message == null || message.isBlank() ? INVALID_VALUE_MESSAGE : message;
     }
 
-    /** Name of the unknown JSON property that made the body unreadable, or {@code null}. */
+    /** Nome da propriedade JSON desconhecida que tornou o corpo ilegível, ou {@code null}. */
     private static String unknownProperty(HttpMessageNotReadableException ex) {
         Throwable cause = ex.getCause();
         while (cause != null) {
@@ -196,7 +234,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return null;
     }
 
-    /** The public name of a request parameter (the one the client sends). */
+    /** O nome público de um parâmetro da requisição (o que o cliente envia). */
     private static String parameterName(MethodParameter parameter) {
         RequestParam requestParam = parameter.getParameterAnnotation(RequestParam.class);
         if (requestParam != null && !requestParam.name().isEmpty()) {

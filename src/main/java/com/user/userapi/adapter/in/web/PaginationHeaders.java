@@ -36,7 +36,8 @@ final class PaginationHeaders {
         List<String> links = new ArrayList<>();
         links.add(link(path, queryParams, 0, size, "first"));
         if (page > 0) {
-            links.add(link(path, queryParams, page - 1, size, "prev"));
+            // Página além da última: prev nunca passa da última página real (R001-10 CA-06).
+            links.add(link(path, queryParams, Math.min(page - 1, last), size, "prev"));
         }
         if (page < last) {
             links.add(link(path, queryParams, page + 1, size, "next"));

@@ -10,6 +10,7 @@ import com.user.userapi.application.employee.port.out.EmployeeRepository;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
@@ -18,6 +19,7 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Component;
 
 /**
@@ -81,8 +83,14 @@ public class EmployeePersistenceAdapter implements EmployeeRepository {
 
     @Override
     public PageResult<Employee> search(EmployeeSearchCriteria criteria, PageQuery page) {
+        Specification<EmployeeJpaEntity> specification = EmployeeSpecifications.matching(criteria);
+        // O JPA recebe o deslocamento como int: acima de Integer.MAX_VALUE a página com certeza está vazia, então
+        // só contamos os registros, para devolver o total real sem estourar (R001-10 CA-06).
+        if ((long) page.page() * page.size() > Integer.MAX_VALUE) {
+            return new PageResult<>(List.of(), repository.count(specification), page.page(), page.size());
+        }
         PageRequest pageRequest = PageRequest.of(page.page(), page.size(), SORT_BY_NAME_THEN_ID);
-        Page<EmployeeJpaEntity> result = repository.findAll(EmployeeSpecifications.matching(criteria), pageRequest);
+        Page<EmployeeJpaEntity> result = repository.findAll(specification, pageRequest);
         return new PageResult<>(result.getContent().stream().map(mapper::toDomain).toList(),
             result.getTotalElements(), page.page(), page.size());
     }

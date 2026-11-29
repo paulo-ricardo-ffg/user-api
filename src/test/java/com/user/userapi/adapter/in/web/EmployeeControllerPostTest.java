@@ -302,6 +302,27 @@ class EmployeeControllerPostTest {
             "Financeiro");
     }
 
+    // R001-06 CA-04: department with more than 50 characters -> 400 on the field, without querying the database
+    @ParameterizedTest
+    @ValueSource(ints = {51, 300})
+    void rejectsDepartmentLongerThanFiftyWithoutQueryingDatabase(int length) throws Exception {
+        ResultActions result = postBody(bodyWith("department", "T".repeat(length)));
+
+        expectOnlyFieldError(result, "department");
+        verifyNoInteractions(departmentQuery);
+        verifyNoInteractions(registerEmployeeUseCase);
+    }
+
+    // R001-03 CA-04: name with a control character (NUL, line break, tab...) -> 400 on name, never 500
+    @ParameterizedTest
+    @ValueSource(strings = {"Ana\u0000Souza", "Ana\nSouza", "Ana\r\nSouza", "Ana\tSouza", "Ana\u007FSouza"})
+    void rejectsNameWithControlCharacter(String name) throws Exception {
+        ResultActions result = postBody(bodyWith("name", name));
+
+        expectOnlyFieldError(result, "name");
+        verifyNoInteractions(registerEmployeeUseCase);
+    }
+
     // R001-07 CA-02: missing, ADMIN, lower case or unknown role -> field error (not a parse failure)
     @ParameterizedTest
     @MethodSource("invalidRoles")

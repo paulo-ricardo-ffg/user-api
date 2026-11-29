@@ -209,6 +209,68 @@ class EmployeeControllerListTest {
             Arguments.of("email", "a".repeat(255)));
     }
 
+    // R001-06 CA-04: department filter with more than 50 characters -> 400 naming it, without querying the database
+    @ParameterizedTest
+    @ValueSource(ints = {51, 300})
+    void rejectsDepartmentFilterLongerThanFiftyWithoutQueryingDatabase(int length) throws Exception {
+        expectFieldError(mockMvc.perform(get("/employees").param("department", "T".repeat(length))), "department");
+        verifyNoInteractions(departmentQuery);
+        verifyNoInteractions(listEmployeesUseCase);
+    }
+
+    // R001-09 CA-08: name or e-mail filter with a control character -> 400 naming the parameter, never 500
+    @ParameterizedTest
+    @MethodSource("filtersWithControlCharacter")
+    void rejectsTextFilterWithControlCharacter(String parameter, String value) throws Exception {
+        expectFieldError(mockMvc.perform(get("/employees").param(parameter, value)), parameter);
+        verifyNoInteractions(listEmployeesUseCase);
+    }
+
+    static Stream<Arguments> filtersWithControlCharacter() {
+        return Stream.of(
+            Arguments.of("name", "\u0000"),
+            Arguments.of("name", "Ana\u0000"),
+            Arguments.of("name", "Ana\nSouza"),
+            Arguments.of("name", "Ana\tSouza"),
+            Arguments.of("email", "\u0000"),
+            Arguments.of("email", "ana\u0000@itau"),
+            Arguments.of("email", "ana\r\n"));
+    }
+
+    // Design, correção 5: the Link path is the fixed route, never the raw request URI (matrix parameters dropped)
+    @Test
+    void linkUsesFixedPathEvenWithMatrixParameters() throws Exception {
+        listReturns(Collections.nCopies(20,
+            activeEmployee("123456789", "Ana Souza", "ana.souza@itau-unibanco.com.br", "Tecnologia", Role.COORD)), 45);
+
+        mockMvc.perform(get("/employees;x=y").param("page", "1").param("size", "20"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Link", not(containsString(";x"))))
+            .andExpect(header().string("Link", not(containsString("x=y"))))
+            .andExpect(header().string("Link",
+                "</employees?page=0&size=20>; rel=\"first\", "
+                    + "</employees?page=0&size=20>; rel=\"prev\", "
+                    + "</employees?page=2&size=20>; rel=\"next\", "
+                    + "</employees?page=2&size=20>; rel=\"last\""));
+    }
+
+    // R001-10 CA-06: a page far beyond the last one -> 200 with [] and prev/last on the real last page
+    @Test
+    void hugePageReturnsEmptyArrayWithCoherentLinks() throws Exception {
+        listReturns(List.of(), 45);
+
+        mockMvc.perform(get("/employees").param("page", "21474837").param("size", "100"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(0)))
+            .andExpect(header().string("X-Total-Count", "45"))
+            .andExpect(header().string("X-Page", "21474837"))
+            .andExpect(header().string("Link",
+                "</employees?page=0&size=100>; rel=\"first\", "
+                    + "</employees?page=0&size=100>; rel=\"prev\", "
+                    + "</employees?page=0&size=100>; rel=\"last\""));
+        verify(listEmployeesUseCase).list(any(), eq(new PageQuery(21474837, 100)));
+    }
+
     // R001-10 CA-03: size above 100, below 1 or negative page -> 400
     @ParameterizedTest
     @MethodSource("invalidPaging")

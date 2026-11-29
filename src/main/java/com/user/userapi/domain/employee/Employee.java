@@ -67,7 +67,15 @@ public final class Employee {
         if (stripped.length() < NAME_MIN_LENGTH || stripped.length() > NAME_MAX_LENGTH) {
             throw new InvalidEmployeeDataException("name", "O nome deve ter entre 2 e 100 caracteres.");
         }
+        if (containsControlCharacter(stripped)) {
+            throw new InvalidEmployeeDataException("name", "O nome não pode conter caracteres de controle.");
+        }
         return stripped;
+    }
+
+    /** Indica se o texto tem algum caractere de controle ({@code \p{Cc}}), como NUL, tabulação ou quebra de linha. */
+    private static boolean containsControlCharacter(String text) {
+        return text.chars().anyMatch(c -> Character.getType(c) == Character.CONTROL);
     }
 
     private static <T> T required(T value, String field) {

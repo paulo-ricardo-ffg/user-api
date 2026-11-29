@@ -1,6 +1,6 @@
 # 001 — Cadastro de funcionários (Fase 2): requisitos
 
-- **Status:** aprovado em 28/11/2026; ajuste T00 (Testcontainers antecipado, R001-16 CA-03) aprovado em 28/11/2026
+- **Status:** aprovado em 28/11/2026; ajuste T00 (Testcontainers antecipado, R001-16 CA-03) aprovado em 28/11/2026; ajustes da revisão (R001-03 CA-04, R001-06 CA-04, R001-09 CA-08, R001-10 CA-06, R001-12 CA-03, R001-15 CA-04) aprovados em 29/11/2026
 - **Fase:** 2 — requisitos obrigatórios (primeira versão entregável)
 - **Requisitos do desafio atendidos:** D01, D02, D03, D04, D05, D06, D07, D08, D09, D10, D11, D12, D13 (D14 na publicação)
 
@@ -48,6 +48,7 @@ Esta é a primeira versão entregável da API: listar, cadastrar e remover (excl
 - **CA-01:** Dado `name` ausente, vazio ou só com espaços, quando envio `POST /employees`, então recebo 400 indicando o campo `name`.
 - **CA-02:** Dado `name` com 1 ou mais de 100 caracteres (após remover espaços das pontas), quando envio, então recebo 400.
 - **CA-03:** Dado `"  Ana Souza  "`, quando cadastro, então o nome salvo e retornado é `"Ana Souza"`.
+- **CA-04:** Dado `name` com caractere de controle (por exemplo, NUL `\u0000` ou quebra de linha), quando envio, então recebo 400 indicando o campo `name`, e não 500. (Revisão de 29/11/2026; mantido porque o teste de ponta a ponta confirmou, no código do commit `67af979`, que NUL gerava 500 e que a quebra de linha era gravada.)
 
 ### R001-04 — E-mail
 - **CA-01:** Dado `email` ausente, vazio ou em formato inválido, quando envio `POST /employees`, então recebo 400 indicando o campo `email`.
@@ -64,6 +65,7 @@ Esta é a primeira versão entregável da API: listar, cadastrar e remover (excl
 - **CA-01:** Dado `department` igual a um dos quatro itens, quando cadastro, então o cadastro é aceito e o texto é retornado igual.
 - **CA-02:** Dado `department` ausente, vazio, fora da lista ou com grafia diferente (`tecnologia`, `Ecommerce`), quando envio, então recebo 400 indicando o campo `department`.
 - **CA-03:** Dado o banco recém-migrado, quando consulto a tabela de departamentos, então ela contém exatamente os quatro itens.
+- **CA-04:** Dado `department` com mais de 50 caracteres no `POST` ou no filtro do `GET`, quando envio, então recebo 400 indicando o campo, sem consulta ao banco. (Revisão de 29/11/2026.)
 
 ### R001-07 — Cargo
 - **CA-01:** Dado `role` igual a `TEAM_MEMBER`, `COORD` ou `MANAGER`, quando cadastro, então o cargo é salvo e retornado com a mesma grafia.
@@ -83,6 +85,7 @@ Esta é a primeira versão entregável da API: listar, cadastrar e remover (excl
 - **CA-05:** Dado `department=Tecnologia` e/ou `role=COORD`, quando listo, então recebo só os que correspondem **exatamente**; filtros combinados se somam (E).
 - **CA-06:** Dado `status=INACTIVE`, quando listo, então recebo só os inativos.
 - **CA-07:** Dado `role`, `status` ou `department` com valor inválido, quando listo, então recebo 400.
+- **CA-08:** Dado filtro `name` ou `email` com caractere de controle, quando listo, então recebo 400 indicando o parâmetro, e não 500. (Revisão de 29/11/2026; mantido porque o teste de ponta a ponta confirmou, no código do commit `67af979`, que NUL no filtro gerava 500.)
 
 ### R001-10 — Paginação
 - **CA-01:** Dado nenhum `page`/`size`, quando listo, então recebo a página `0` com até `20` itens e `X-Page: 0`, `X-Page-Size: 20`.
@@ -90,6 +93,7 @@ Esta é a primeira versão entregável da API: listar, cadastrar e remover (excl
 - **CA-03:** Dado `size` maior que `100`, `size` menor que `1` ou `page` negativo, quando listo, então recebo 400.
 - **CA-04:** Dado nomes repetidos, quando listo várias vezes, então a ordem é sempre a mesma (nome e depois funcional, ascendentes).
 - **CA-05:** Dado filtros aplicados, quando listo, então `X-Total-Count` conta só os registros filtrados (filtro e paginação na consulta ao banco).
+- **CA-06:** Dado `page` além da última página, inclusive um valor muito grande (ex.: `page=21474837&size=100`), quando listo, então recebo 200 com `[]`, `X-Total-Count` correto e `Link` com `last` na última página real e `prev` sem passar dela; nunca 500. (Revisão de 29/11/2026.)
 
 ### R001-11 — Exclusão lógica
 - **CA-01:** Dado um funcionário ativo, quando envio `DELETE /employees/{id}`, então recebo 204, ele some da listagem padrão e aparece com `status=INACTIVE`.
@@ -99,8 +103,9 @@ Esta é a primeira versão entregável da API: listar, cadastrar e remover (excl
 - **CA-05:** Dado duas gravações simultâneas no mesmo registro, quando a segunda colide com a versão, então recebe 409.
 
 ### R001-12 — Erros
-- **CA-01:** Dado qualquer erro 400, 404, 409 ou 500, quando ocorre, então a resposta tem `Content-Type: application/problem+json`, `status`, `title` e `detail`, sem stack trace, nome de classe, SQL ou mensagem interna.
+- **CA-01:** Dado qualquer erro 400, 404, 405, 409 ou 500, quando ocorre, então a resposta tem `Content-Type: application/problem+json`, `status`, `title` e `detail`, sem stack trace, nome de classe, SQL ou mensagem interna.
 - **CA-02:** Dado um erro de validação, quando ocorre, então o Problem Details traz a lista de campos e mensagens.
+- **CA-03:** Dado uma rota inexistente (por exemplo, `GET /inexistente` ou `GET /employees/123456789/extra`), quando chamo, então recebo 404 em Problem Details com título e texto nossos, em português, sem mencionar recurso estático. Dado uma rota que existe, mas não aceita o método (por exemplo, `GET /employees/123456789`, para onde aponta o `Location` até a Fase 3, que só aceita `DELETE`), quando chamo, então recebo 405 em Problem Details com título e texto nossos, em português, e o cabeçalho `Allow` com os métodos aceitos (`DELETE`). (Revisão de 29/11/2026; 405 ajustado pelo usuário em 29/11/2026.)
 
 ### R001-13 — Persistência
 - **CA-01:** Dado um banco vazio, quando a aplicação sobe, então o Flyway cria o schema e o Hibernate apenas o valida (`ddl-auto=validate`).
@@ -113,6 +118,7 @@ Esta é a primeira versão entregável da API: listar, cadastrar e remover (excl
 - **CA-01:** Dado um clone limpo e um `.env` criado a partir do `.env.example`, quando executo `docker compose up --build`, então o PostgreSQL e a aplicação sobem e `GET /employees` responde 200.
 - **CA-02:** Dado a imagem da aplicação, quando inspecionada, então ela roda com usuário sem root e foi gerada em build de múltiplos estágios.
 - **CA-03:** Dado o repositório, quando inspecionado, então não há senha real; as credenciais do banco vêm de variáveis de ambiente.
+- **CA-04:** Dado o Compose desta fase (API sem autenticação), quando inspecionado, então as portas da aplicação e do banco são publicadas só em `127.0.0.1`. Na Fase 3, com autenticação, a porta da aplicação volta a todas as interfaces. (Revisão de 29/11/2026.)
 
 ### R001-16 — Testes
 - **CA-01:** Dado o código, quando executo `.\mvnw.cmd verify`, então compilação, testes unitários, testes web e ArchUnit passam.

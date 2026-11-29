@@ -2,6 +2,7 @@ package com.user.userapi.adapter.in.web;
 
 import com.user.userapi.adapter.in.web.validation.CorporateEmail;
 import com.user.userapi.adapter.in.web.validation.KnownDepartment;
+import com.user.userapi.domain.employee.Department;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -22,6 +23,8 @@ public record CreateEmployeeRequest(
     @Schema(description = "Nome (2 a 100 caracteres, sem espaços nas pontas)", example = "Ana Souza")
     @NotBlank(message = "O nome é obrigatório.")
     @Size(min = 2, max = 100, message = "O nome deve ter entre 2 e 100 caracteres.")
+    @Pattern(regexp = EmployeeController.NO_CONTROL_CHARACTERS,
+        message = "O nome não pode conter caracteres de controle.")
     String name,
 
     @Schema(description = "E-mail do domínio corporativo configurado", example = "ana.souza@itau-unibanco.com.br")
@@ -34,6 +37,7 @@ public record CreateEmployeeRequest(
     @Schema(description = "Departamento, exatamente como na lista",
         allowableValues = {"Arquitetura", "E-commerce", "Tecnologia", "Recursos Humanos"}, example = "Tecnologia")
     @NotBlank(message = "O departamento é obrigatório.")
+    @Size(max = Department.MAX_LENGTH, message = "O departamento deve ter no máximo 50 caracteres.")
     @KnownDepartment
     String department,
 

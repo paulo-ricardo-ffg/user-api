@@ -2,6 +2,10 @@ package com.user.userapi.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.user.userapi.domain.employee.Role;
+import jakarta.validation.constraints.Pattern;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -27,6 +31,17 @@ class CreateEmployeeRequestTest {
         CreateEmployeeRequest request = new CreateEmployeeRequest(" A ", "a@itau-unibanco.com.br", "Tecnologia", "COORD");
 
         assertThat(request.name()).isEqualTo("A");
+    }
+
+    // R001-07 CA-01/CA-02 (design, correção 8): the @Pattern of role lists exactly the values of Role
+    @Test
+    void rolePatternMatchesRoleValues() throws NoSuchFieldException {
+        Pattern pattern = CreateEmployeeRequest.class.getDeclaredField("role").getAnnotation(Pattern.class);
+
+        assertThat(pattern).as("@Pattern on role").isNotNull();
+        List<String> options = List.of(pattern.regexp().split("\\|"));
+        List<String> roles = Arrays.stream(Role.values()).map(Role::name).toList();
+        assertThat(options).containsExactlyInAnyOrderElementsOf(roles);
     }
 
     // Design: stripping is null-safe (@NotBlank reports the missing value)
