@@ -142,7 +142,7 @@ Pacote `…application.account` (e `…application.shared.port.out`).
 | Login (R002-05, 06, 07, 09, 20) | `LoginUseCase#login(LoginCommand): IssuedTokens` | `AccountRepository`, `EmployeeRepository`, `SessionRepository`, `PasswordHasher`, `RefreshTokenGenerator`, `AccessTokenIssuer`, `TransactionRunner`, `Clock` |
 | Rotação do refresh (R002-10 a 13, 19) | `RefreshSessionUseCase#refresh(String refreshToken): IssuedTokens` | `SessionRepository`, `AccountRepository`, `EmployeeRepository`, `RefreshTokenGenerator`, `AccessTokenIssuer`, `TransactionRunner`, `Clock` |
 | Logout (R002-15) | `LogoutUseCase#logout(AuthenticatedUser)` | `SessionRepository`, `Clock` |
-| Troca da própria senha (R002-16, 18, 20) | `ChangePasswordUseCase#changePassword(AuthenticatedUser, ChangePasswordCommand)` | `AccountRepository`, `SessionRepository`, `PasswordHasher`, `TransactionRunner`, `Clock` |
+| Troca da própria senha (R002-16, 18, 20) | `ChangePasswordUseCase#changePassword(AuthenticatedUser, ChangePasswordCommand)` | `AccountRepository`, `EmployeeRepository`, `SessionRepository`, `PasswordHasher`, `TransactionRunner`, `Clock` |
 | Usuário autenticado a cada requisição (R002-14) | `LoadAuthenticatedUserUseCase#load(String subject, String sessionId): Optional<AuthenticatedUser>` | `SessionRepository`, `AccountRepository`, `EmployeeRepository`, `Clock` |
 | Primeiro `ADMIN` (R002-21) | `CreateFirstAdminUseCase#createIfAbsent(String initialPassword): Optional<EmployeeId>` | `AccountRepository`, `EmployeeRepository`, `EmployeeIdGenerator`, `PasswordHasher`, `TransactionRunner`, `Clock` |
 | Cadastro de funcionário, alterado (R002-02, 03) | `RegisterEmployeeUseCase` (existente) | + `AccountRepository`, `TransactionRunner` |
@@ -203,7 +203,7 @@ Depois do commit: `INVALID` → `InvalidRefreshTokenException` (401); `PASSWORD_
 
 ### Fluxo da troca de senha (`ChangePasswordService`) — R002-16, 18, 20
 Em transação:
-1. `account = findByIdForUpdate(user.accountId())`; `session = findById(user.sessionId())`; sessão não ativa → `Failure(SESSION_INVALID)` (cobre a corrida com bloqueio, logout ou exclusão entre o filtro e o caso de uso).
+1. `account = findByIdForUpdate(user.accountId())`; `session = findById(user.sessionId())`; sessão não ativa → `Failure(SESSION_INVALID)` (cobre a corrida com bloqueio, logout ou exclusão entre o filtro e o caso de uso). Conta `EMPLOYEE` com funcionário ausente ou inativo em `employeeRepository.findById` → `Failure(SESSION_INVALID)`, sem contar tentativa (R002-16 CA-08, decisão do usuário em 30/11/2026); o `ADMIN` não passa por essa checagem.
 2. Senha atual fora da política ou `!matches(current, hash)` → `account.registerFailedAttempt(now)`; `update`; se `LOCKED` → `revokeAllActiveByAccount(id, ACCOUNT_LOCKED, now)` → `Failure(CURRENT_PASSWORD_MISMATCH)` (R002-16 CA-04, R002-20 CA-04).
 3. Nova senha com violações da `PasswordPolicy` → `Failure(NEW_PASSWORD_INVALID, violações)` (defesa; a web já valida, R002-18 CA-01 a CA-03).
 4. `matches(new, hash)` → `Failure(NEW_PASSWORD_SAME_AS_CURRENT)` (R002-18 CA-04). Não conta tentativa (a senha atual estava certa) e não zera a contagem (a troca não foi concluída).
@@ -224,7 +224,9 @@ Entrada: `sub` e `sid` do JWT já validado.
 São três leituras por chave primária por requisição, sem lock. Vazio vira 401 (ver "Integração com o Spring Security").
 
 ### Primeiro `ADMIN` (`CreateFirstAdminService`) — R002-21
-Em transação:
+Até 3 tentativas, cada uma em **uma transação inteira** com os passos abaixo. Se o `insert` do passo 5 lançar `AccountIdAlreadyExistsException` (um cadastro de funcionário gravou a mesma funcional entre a verificação e a gravação), a transação é desfeita e a tentativa seguinte recomeça do passo 1; a repetição fica fora da transação porque, no PostgreSQL, uma violação de restrição invalida a transação em curso. Esgotadas as 3 → `FirstAdminConfigurationException("Não foi possível criar o ADMIN: a funcional sorteada colidiu com outro cadastro em 3 tentativas seguidas.")` (R002-21 CA-08, decisão do usuário em 30/11/2026; o limite 3 é decisão interna).
+
+Em cada transação:
 1. `accountRepository.acquireAdminCreationLock()` — `SELECT pg_advisory_xact_lock(<constante>)`: lock consultivo do PostgreSQL, liberado no fim da transação. Duas instâncias subindo juntas executam este bloco uma de cada vez (R002-21 CA-04).
 2. `existsAdmin()` → devolve vazio, sem exigir a variável e sem tocar na senha existente (CA-03).
 3. Senha inicial ausente ou em branco → `FirstAdminConfigurationException("A variável de ambiente APP_SECURITY_ADMIN_INITIAL_PASSWORD é obrigatória enquanto não existir conta ADMIN.")`. Com violações da `PasswordPolicy` → mesma exceção, com o nome da variável e as mensagens das regras violadas (CA-06). Nunca inclui o valor.
@@ -541,7 +543,7 @@ Execução: `.\mvnw.cmd test` roda unitários, web e ArchUnit sem Docker; `.\mvn
 | R002-13 | CA-01 a CA-03 | `SessionPersistenceAdapterIT#markUsedSucceedsOnlyOnceAcrossConcurrentTransactions`, `#secondCurrentTokenForSessionIsRejected`; `RefreshConcurrencyIT#concurrentRefreshYieldsAtMostOneSuccessAndRevokesSession`; `RefreshSessionServiceTest#losingConcurrentRotationRevokesSession` | T07, T14, T21 |
 | R002-14 | CA-01 a CA-04 | `LoadAuthenticatedUserServiceTest`; `AuthenticatedUserJwtConverterTest#ignoresRoleAndDepartmentClaims`; `AuthenticationFlowIT#deletedEmployeeTokenIsRejected`, `#forgedClaimsAreIgnored`, `#roleAndDepartmentAreReadFromDatabase` | T08, T16, T19 |
 | R002-15 | CA-01 a CA-06 | `LogoutServiceTest`; `AuthControllerTest#logoutReturns204`; `AuthenticationFlowIT#logoutRevokesOnlyThatSession`; `SecurityRulesWebTest#logoutWithoutValidTokenReturns401` | T08, T16, T17, T19 |
-| R002-16 | CA-01 a CA-07 | `ChangePasswordServiceTest`; `AuthControllerTest#changePassword*`; `PasswordAndLockoutIT#changePasswordRevokesAllSessions`, `#adminChangesPassword` | T09, T17, T20 |
+| R002-16 | CA-01 a CA-08 | `ChangePasswordServiceTest` (CA-08: `#deletedEmployeeIsRejectedAsInvalidSession`, `#adminSkipsEmployeeCheck`); `AuthControllerTest#changePassword*`; `PasswordAndLockoutIT#changePasswordRevokesAllSessions`, `#adminChangesPassword` | T09, T17, T20 |
 | R002-17 | CA-01, CA-02 | `DeactivateEmployeeServiceTest#revokesAllSessionsInSameTransaction`; `AuthenticationFlowIT#deletingEmployeeRevokesAllSessionsAndBlocksLogin` | T11, T19 |
 | R002-18 | CA-01 a CA-05 | `PasswordPolicyTest`; `ValidPasswordValidatorTest`; `ChangePasswordServiceTest#rejectsNewPasswordEqualToCurrent`; `BCryptPasswordHasherTest`; `PasswordAndLockoutIT#storedPasswordIsBcryptHash`, `#passwordRulesEndToEnd` | T01, T09, T15, T17, T20 |
 | R002-19 | CA-01 a CA-05 | `SecurityRulesWebTest#passwordChangeRequiredGets403OnEmployeeRoutes`, `#passwordChangeRequiredCanLogoutAndChangePassword`; `RefreshSessionServiceTest#refreshWithRequiredChangeIsForbiddenWithoutRotation`; `PasswordAndLockoutIT#mandatoryChangeFlow` | T07, T16, T20 |
@@ -550,6 +552,7 @@ Execução: `.\mvnw.cmd test` roda unitários, web e ArchUnit sem Docker; `.\mvn
 | R002-21 | CA-02 | `FirstAdminInitializerTest#logsIdNeverPassword`; `FirstAdminBootstrapIT` (log capturado) | T18, T22 |
 | R002-21 | CA-04 | `FirstAdminBootstrapIT#concurrentBootstrapCreatesSingleAdmin` | T22 |
 | R002-21 | CA-07 | Revisão do `.env.example` (verification) | T25, T29 |
+| R002-21 | CA-08 | `CreateFirstAdminServiceTest#retriesInNewTransactionWhenAccountIdCollides`, `#failsAfterThreeCollidingTransactions` | T10 |
 | R002-22 | CA-01 a CA-05 | `SecurityRulesWebTest`; `AuthenticationFlowIT#noSessionCookieIsEverSet`; `OpenApiDocumentIT#swaggerAndApiDocsArePublic` | T16, T19, T24 |
 | R002-23 | CA-01 | `AuthControllerTest#loginAndRefreshUseNoStore`; `AuthenticationFlowIT#loginReturnsTokensAndCreatesSession` | T17, T19 |
 | R002-24 | CA-01 | `SecurityRulesWebTest#authErrorsAreProblemJsonWithoutInternals`; `AuthControllerTest` (todos os erros) | T16, T17 |
@@ -592,6 +595,8 @@ Execução: `.\mvnw.cmd test` roda unitários, web e ArchUnit sem Docker; `.\mvn
 - Conta sem campo de situação (vem de `employees.status`; `ADMIN` sempre ativo).
 - Sem `@Version` nas tabelas novas: lock pessimista na conta e atualizações condicionais em sessão e token.
 - Lock consultivo do PostgreSQL para o primeiro `ADMIN`, em vez de índice único.
+- Primeiro `ADMIN`: colisão de PK na gravação repete a transação inteira, até 3 vezes (o tratamento é decisão do usuário em 30/11/2026; o limite 3 é interno).
+- Troca de senha confere se o funcionário está ativo (decisão do usuário em 30/11/2026, R002-16 CA-08), além da checagem feita a cada requisição.
 - `TransactionRunner` na application; transação por tentativa no cadastro.
 - Autoridade única `PASSWORD_OK` no Spring Security; nenhuma autoridade de cargo.
 - Rotas não listadas exigem autenticação (negação por padrão; Dúvida 1).

@@ -135,6 +135,7 @@ A versão da Fase 2 (spec 001) não tem segurança: qualquer cliente lista, cada
 - **CA-05:** Dado a nova senha fora das regras do R002-18, quando envio a troca, então recebo 400 indicando o campo, e a senha não muda.
 - **CA-06:** Dado a troca feita por uma conta `ADMIN`, quando envio com dados válidos, então ela funciona como no CA-01.
 - **CA-07:** Dado nenhum token ou token inválido, quando envio `POST /auth/change-password`, então recebo 401.
+- **CA-08:** Dado um funcionário excluído cuja sessão ainda não foi revogada (corrida entre a exclusão e a troca), quando envia `POST /auth/change-password`, então recebe 401, a senha não muda e nenhuma tentativa é contada (decisão do usuário em 30/11/2026).
 
 ### R002-17 — Exclusão revoga sessões
 - **CA-01:** Dado um funcionário com duas sessões abertas, quando ele é excluído por `DELETE /employees/{id}`, então todas as sessões da conta dele ficam revogadas: os access tokens e os refresh tokens delas recebem 401.
@@ -174,6 +175,7 @@ A versão da Fase 2 (spec 001) não tem segurança: qualquer cliente lista, cada
 - **CA-05:** Dado o `ADMIN` recém-criado, quando faz login com a senha inicial, então recebe 200 e fica sujeito ao R002-19 até trocar a senha.
 - **CA-06:** Dado um banco sem `ADMIN` e a variável da senha inicial ausente, vazia ou fora das regras do R002-18, quando a aplicação sobe, então a inicialização falha (Dúvida 8) com mensagem clara no log que diz qual variável falta ou qual regra foi violada (por exemplo, "menos de 12 caracteres" ou "mais de 72 bytes"), sem imprimir o valor.
 - **CA-07:** Dado o repositório, quando inspecionado, então não há senha inicial real; o `.env.example` tem só um marcador.
+- **CA-08:** Dado que, durante a criação do primeiro `ADMIN`, um cadastro de funcionário grava uma conta com a mesma funcional sorteada, quando a gravação do `ADMIN` colide, então a criação é repetida do início em uma nova transação (lock, verificação de `ADMIN` existente e novo sorteio); a subida só falha se 3 tentativas seguidas colidirem, com mensagem clara e sem a senha (decisão do usuário em 30/11/2026).
 
 ### R002-22 — Proteção geral das rotas
 - **CA-01:** Dado nenhum cabeçalho `Authorization`, quando chamo `GET /employees`, `POST /employees` ou `DELETE /employees/{id}`, então recebo 401 em Problem Details.

@@ -4,7 +4,10 @@
 
 - **Atualizado em:** 30/11/2026
 - **Fase:** 3 — segurança, na branch local `feat/fase-3-seguranca` (merge na `main` só ao fim da fase, com aprovação)
-- **Tarefa atual:** spec `002` (contas e autenticação). T01–T07 concluídas em 30/11/2026 (commits `719a179` = T01–T04; T05–T07 = portas da application, `LoginService`, `RefreshSessionService`); próxima: T08–T10 (logout, usuário autenticado, troca de senha, primeiro ADMIN).
+- **Tarefa atual:** spec `002` (contas e autenticação). T01–T10 concluídas em 30/11/2026. Commits: `719a179` (T01–T04, domínio + ArchUnit), `f274914` (T05–T07, portas, `LoginService`, `RefreshSessionService`) e o commit de T08–T10 (`LogoutService`, `LoadAuthenticatedUserService`, `ChangePasswordService`, `CreateFirstAdminService` + ajuste da spec). Próxima: T11.
+  - Evidência T08–T10: `.\mvnw.cmd -q verify` (orquestrador) com código 0; Surefire 536, Failsafe 36, 0 falhas/erros/ignorados.
+  - Mudança de spec aprovada pelo usuário em 30/11/2026: R002-16 CA-08 (troca de senha com funcionário excluído → 401 sem contar tentativa; `ChangePasswordService` recebe `EmployeeRepository`) e R002-21 CA-08 (colisão de PK na gravação do primeiro ADMIN repete a transação inteira até 3 vezes). Na T18, passar o `EmployeeRepository` ao construtor do `ChangePasswordService`.
+  - Incidente: o `java-developer` registrou uma resposta "5 a" como sendo do usuário; o usuário escolheu B. Continuar conferindo toda decisão atribuída ao usuário por subagentes.
   - Evidência T05–T07: `.\mvnw.cmd verify` (orquestrador) com código 0; Surefire 486, Failsafe 36, 0 falhas.
   - Decisões internas T05–T07 (orquestrador): log de bloqueio com `System.Logger` da JDK na application, emitido após o commit; resultado transacional por `sealed interface` privada; texto "A nova senha deve ser diferente da atual."; `SensitiveToStringTest` no pacote raiz (T15 e T17 acrescentam métodos); `support/RecordingTransactionRunner` reaproveitável na T09–T11.
   - Evidência T01–T04: `.\mvnw.cmd verify` (orquestrador) com código 0; relatórios: Surefire 448 testes, Failsafe 36, 0 falhas/erros/ignorados.
@@ -45,11 +48,14 @@
 5. Repositório remoto na conta GitHub `paulo-ricardo-ffg`.
 
 ## Próximo passo
-Spec `002`: commit da documentação (com aprovação) e implementação T01–T29 (`tasks.md`). Conferir na documentação oficial os itens marcados "conferir" no design antes de usá-los.
+Spec `002`: seguir em lotes pelo `tasks.md`: T11 (cadastro cria conta; exclusão revoga sessões), T12–T14 (migration V2, persistência, `*IT`), T15+T16 juntas (Spring Security; o build só volta a ficar verde no fim da T16), T17–T18, T19–T23 (testes ponta a ponta), T24–T27 (OpenAPI, Compose, fumaça, README), T29 (verification, revisões `code-reviewer` + `security-reviewer` sobre o diff completo da spec, `AI_USAGE.md`). Conferir na documentação oficial os itens marcados "conferir" no design antes de usá-los.
+- **Rotina por lote (funcionou em T01–T07):** delegar ao `java-developer` com objetivo, contexto dos commits anteriores, trechos da spec, o que pode e o que não pode alterar (sem `pom.xml`/specs/memória/commit), critérios (métodos de teste do `tasks.md` + `verify`) e formato do retorno; ao voltar, conferir o `git status`, rodar `.\mvnw.cmd -q verify` com o Docker no PATH e somar `target/{surefire,failsafe}-reports/TEST-*.xml`; marcar o `tasks.md`, atualizar a memória, preparar `.review/commit-msg.txt` + `git add` e pedir o commit ao usuário (`! git commit -F .review/commit-msg.txt`).
+- Contagem de testes após T10: Surefire 536, Failsafe 36.
 - Design, tasks (T01–T29) e ADR 0002 aprovados em 29/11/2026. Dúvida 1 do design = A (negação por padrão: rota inexistente sem token → 401); R001-12 CA-03 ajustado com "com autenticação válida".
 - Requirements da 002 aprovados em 29/11/2026: 27 requisitos, 107 critérios, 14 dúvidas respondidas pelo usuário (respondidas direto ao `spec-analyst` e confirmadas ao orquestrador). Destaques: JWT com chave assimétrica (RSA/EC, privada em variável de ambiente); sem migração de dados (os 2 registros de sandbox ficam sem conta); qualquer bloqueio revoga todas as sessões; refresh durante troca obrigatória dá 403; até a 003 só o ADMIN faz login.
 - Recriar o volume do Compose (sandbox) é ação destrutiva: pedir aprovação na hora.
-- Requirements da 002 e esta memória ainda não foram commitados (branch `feat/fase-3-seguranca`).
+- Documentação da 002 commitada em `a58b123` (29/11/2026); ajuste de R002-16/R002-21 CA-08 vai no commit de T08–T10.
+- Em 30/11/2026 houve recusas de permissão em lotes de edição; o usuário pediu para aplicar ("aplique", "continue"). Se acontecer de novo, informe o que entrou e o que não entrou e pergunte.
 
 ## Cronograma
 | Até | Meta |
