@@ -3,6 +3,8 @@ package com.user.userapi.application.employee.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -11,6 +13,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.user.userapi.application.account.AccountIdAlreadyExistsException;
+import com.user.userapi.application.account.port.out.AccountRepository;
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
 import com.user.userapi.application.employee.EmployeeIdAlreadyExistsException;
 import com.user.userapi.application.employee.EmployeeIdGenerationException;
@@ -18,12 +22,15 @@ import com.user.userapi.application.employee.RegisterEmployeeCommand;
 import com.user.userapi.application.employee.port.out.DepartmentRepository;
 import com.user.userapi.application.employee.port.out.EmployeeIdGenerator;
 import com.user.userapi.application.employee.port.out.EmployeeRepository;
+import com.user.userapi.domain.account.Account;
+import com.user.userapi.domain.account.AccountType;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
 import com.user.userapi.domain.employee.EmployeeStatus;
 import com.user.userapi.domain.employee.InvalidEmployeeDataException;
 import com.user.userapi.domain.employee.Role;
+import com.user.userapi.support.RecordingTransactionRunner;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -54,11 +61,18 @@ class RegisterEmployeeServiceTest {
 
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
+    @Mock
+    private AccountRepository accountRepository;
+
+    private RecordingTransactionRunner transactionRunner;
+
     private RegisterEmployeeService service;
 
     @BeforeEach
     void setUp() {
-        service = new RegisterEmployeeService(employeeRepository, departmentRepository, idGenerator, clock, DOMAIN);
+        transactionRunner = new RecordingTransactionRunner();
+        service = new RegisterEmployeeService(employeeRepository, accountRepository, departmentRepository, idGenerator,
+            transactionRunner, clock, DOMAIN);
     }
 
     private static RegisterEmployeeCommand validCommand() {
@@ -227,7 +241,8 @@ class RegisterEmployeeServiceTest {
     @Test
     void acceptsEmailFromConfiguredDomain() {
         RegisterEmployeeService otherDomainService =
-            new RegisterEmployeeService(employeeRepository, departmentRepository, idGenerator, clock, "example.com");
+            new RegisterEmployeeService(employeeRepository, accountRepository, departmentRepository, idGenerator,
+                transactionRunner, clock, "example.com");
         when(departmentRepository.existsByName("Tecnologia")).thenReturn(true);
         when(employeeRepository.existsByEmail(any())).thenReturn(false);
         when(idGenerator.next()).thenReturn(ID_1);
@@ -258,5 +273,127 @@ class RegisterEmployeeServiceTest {
             .satisfies(e -> assertThat(((InvalidEmployeeDataException) e).field()).isEqualTo("name"));
 
         verify(employeeRepository, never()).saveNew(any());
+    }
+
+    /** Registra as gravações na lista de eventos da transação falsa. */
+    private void recordWrites() {
+        recordEmployeeSave();
+        doAnswer(invocation -> {
+            transactionRunner.record("account.insert");
+            return null;
+        }).when(accountRepository).insert(any());
+    }
+
+    private void recordEmployeeSave() {
+        when(employeeRepository.saveNew(any())).thenAnswer(invocation -> {
+            transactionRunner.record("employee.saveNew");
+            return invocation.getArgument(0);
+        });
+    }
+
+    // R002-02 CA-02: funcionário e conta EMPLOYEE (sem senha, troca obrigatória) na mesma transação
+    @Test
+    void savesEmployeeAndAccountInSameTransaction() {
+        departmentAndEmailAreFree();
+        when(idGenerator.next()).thenReturn(ID_1);
+        recordWrites();
+
+        Employee result = service.register(validCommand());
+
+        assertThat(result.id()).isEqualTo(ID_1);
+        ArgumentCaptor<Account> account = ArgumentCaptor.forClass(Account.class);
+        verify(accountRepository).insert(account.capture());
+        assertThat(account.getValue().id()).isEqualTo(ID_1);
+        assertThat(account.getValue().type()).isEqualTo(AccountType.EMPLOYEE);
+        assertThat(account.getValue().hasUsablePassword()).isFalse();
+        assertThat(account.getValue().passwordChangeRequired()).isTrue();
+        assertThat(account.getValue().createdAt()).isEqualTo(NOW);
+        assertThat(transactionRunner.events())
+            .containsExactly("begin", "employee.saveNew@tx", "account.insert@tx", "commit");
+    }
+
+    // Falha na conta desfaz o funcionário: a exceção atravessa a transação (rollback) e é propagada
+    @Test
+    void accountInsertFailureRollsBackEmployee() {
+        departmentAndEmailAreFree();
+        when(idGenerator.next()).thenReturn(ID_1);
+        recordEmployeeSave();
+        IllegalStateException failure = new IllegalStateException("falha simulada");
+        doThrow(failure).when(accountRepository).insert(any());
+
+        assertThatThrownBy(() -> service.register(validCommand())).isSameAs(failure);
+
+        assertThat(transactionRunner.events()).containsExactly("begin", "employee.saveNew@tx", "rollback");
+        verify(idGenerator, times(1)).next();
+    }
+
+    // R002-03 CA-01: funcional que já pertence a qualquer conta (inclusive ADMIN, sem funcionário) é pulada
+    @Test
+    void retriesWhenGeneratedIdBelongsToAnyAccount() {
+        departmentAndEmailAreFree();
+        when(idGenerator.next()).thenReturn(ID_1, ID_2);
+        when(employeeRepository.existsById(ID_1)).thenReturn(false);
+        when(accountRepository.existsById(ID_1)).thenReturn(true);
+        when(employeeRepository.existsById(ID_2)).thenReturn(false);
+        when(accountRepository.existsById(ID_2)).thenReturn(false);
+        saveNewReturnsItsArgument();
+
+        Employee result = service.register(validCommand());
+
+        assertThat(result.id()).isEqualTo(ID_2);
+        verify(idGenerator, times(2)).next();
+        verify(employeeRepository, times(1)).saveNew(any());
+        verify(accountRepository, times(1)).insert(any());
+        assertThat(transactionRunner.events()).containsExactly("begin", "commit");
+    }
+
+    // R002-03 CA-03: colisão na PK de contas desfaz a transação inteira e conta como tentativa; a seguinte grava
+    @Test
+    void retriesWhenAccountPrimaryKeyCollides() {
+        departmentAndEmailAreFree();
+        when(idGenerator.next()).thenReturn(ID_1, ID_2);
+        recordEmployeeSave();
+        doThrow(new AccountIdAlreadyExistsException()).doAnswer(invocation -> {
+            transactionRunner.record("account.insert");
+            return null;
+        }).when(accountRepository).insert(any());
+
+        Employee result = service.register(validCommand());
+
+        assertThat(result.id()).isEqualTo(ID_2);
+        verify(idGenerator, times(2)).next();
+        verify(employeeRepository, times(2)).saveNew(any());
+        assertThat(transactionRunner.events()).containsExactly(
+            "begin", "employee.saveNew@tx", "rollback",
+            "begin", "employee.saveNew@tx", "account.insert@tx", "commit");
+    }
+
+    // R002-03 CA-03: colisões na PK de contas também contam para o limite de 10
+    @Test
+    void failsAfterTenAccountPrimaryKeyCollisions() {
+        departmentAndEmailAreFree();
+        when(idGenerator.next()).thenReturn(ID_1);
+        saveNewReturnsItsArgument();
+        doThrow(new AccountIdAlreadyExistsException()).when(accountRepository).insert(any());
+
+        assertThatThrownBy(() -> service.register(validCommand()))
+            .isInstanceOf(EmployeeIdGenerationException.class);
+
+        verify(idGenerator, times(10)).next();
+        verify(accountRepository, times(10)).insert(any());
+    }
+
+    // E-mail repetido detectado na gravação (corrida) não é tentativa: desfaz e propaga (-> 409)
+    @Test
+    void emailConflictOnSaveIsNotRetried() {
+        departmentAndEmailAreFree();
+        when(idGenerator.next()).thenReturn(ID_1);
+        when(employeeRepository.saveNew(any())).thenThrow(new EmailAlreadyInUseException());
+
+        assertThatThrownBy(() -> service.register(validCommand())).isInstanceOf(EmailAlreadyInUseException.class);
+
+        verify(idGenerator, times(1)).next();
+        verify(accountRepository, never()).insert(any());
+        assertThat(transactionRunner.events()).containsExactly("begin", "rollback");
     }
 }

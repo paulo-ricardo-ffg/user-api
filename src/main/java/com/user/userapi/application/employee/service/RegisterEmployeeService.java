@@ -1,5 +1,7 @@
 package com.user.userapi.application.employee.service;
 
+import com.user.userapi.application.account.AccountIdAlreadyExistsException;
+import com.user.userapi.application.account.port.out.AccountRepository;
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
 import com.user.userapi.application.employee.EmployeeIdAlreadyExistsException;
 import com.user.userapi.application.employee.EmployeeIdGenerationException;
@@ -8,6 +10,8 @@ import com.user.userapi.application.employee.port.in.RegisterEmployeeUseCase;
 import com.user.userapi.application.employee.port.out.DepartmentRepository;
 import com.user.userapi.application.employee.port.out.EmployeeIdGenerator;
 import com.user.userapi.application.employee.port.out.EmployeeRepository;
+import com.user.userapi.application.shared.port.out.TransactionRunner;
+import com.user.userapi.domain.account.Account;
 import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
@@ -17,21 +21,34 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
 
+/**
+ * Cadastro de funcionário (spec 001), que agora cria também a conta {@code EMPLOYEE}, sem senha utilizável e com troca
+ * obrigatória, na mesma transação (R002-02 CA-02).
+ * <p>
+ * A funcional precisa estar livre nas duas tabelas (R002-03 CA-01). Cada tentativa é uma transação própria: no
+ * PostgreSQL, uma violação de restrição invalida a transação em curso, então a colisão na chave primária de
+ * funcionários ou de contas desfaz a tentativa inteira e conta para o limite de 10 (R002-03 CA-03).
+ */
 public class RegisterEmployeeService implements RegisterEmployeeUseCase {
 
     static final int MAX_ID_ATTEMPTS = 10;
 
     private final EmployeeRepository employeeRepository;
+    private final AccountRepository accountRepository;
     private final DepartmentRepository departmentRepository;
     private final EmployeeIdGenerator idGenerator;
+    private final TransactionRunner transactionRunner;
     private final Clock clock;
     private final String emailDomain;
 
-    public RegisterEmployeeService(EmployeeRepository employeeRepository, DepartmentRepository departmentRepository,
-                                   EmployeeIdGenerator idGenerator, Clock clock, String emailDomain) {
+    public RegisterEmployeeService(EmployeeRepository employeeRepository, AccountRepository accountRepository,
+                                   DepartmentRepository departmentRepository, EmployeeIdGenerator idGenerator,
+                                   TransactionRunner transactionRunner, Clock clock, String emailDomain) {
         this.employeeRepository = Objects.requireNonNull(employeeRepository, "employeeRepository");
+        this.accountRepository = Objects.requireNonNull(accountRepository, "accountRepository");
         this.departmentRepository = Objects.requireNonNull(departmentRepository, "departmentRepository");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
+        this.transactionRunner = Objects.requireNonNull(transactionRunner, "transactionRunner");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.emailDomain = Objects.requireNonNull(emailDomain, "emailDomain");
     }
@@ -52,15 +69,20 @@ public class RegisterEmployeeService implements RegisterEmployeeUseCase {
 
         for (int attempt = 1; attempt <= MAX_ID_ATTEMPTS; attempt++) {
             EmployeeId id = idGenerator.next();
-            if (employeeRepository.existsById(id)) {
+            // Funcional livre nas duas tabelas: o ADMIN tem conta sem funcionário (R002-03 CA-01).
+            if (employeeRepository.existsById(id) || accountRepository.existsById(id)) {
                 continue;
             }
-            Employee employee = Employee.register(id, command.name(), email, department, command.role(),
-                Instant.now(clock));
+            Instant now = Instant.now(clock);
+            Employee employee = Employee.register(id, command.name(), email, department, command.role(), now);
             try {
-                return employeeRepository.saveNew(employee);
-            } catch (EmployeeIdAlreadyExistsException collision) {
-                // id ocupado por um cadastro concorrente: conta como tentativa; tenta outro id
+                return transactionRunner.inTransaction(() -> {
+                    Employee saved = employeeRepository.saveNew(employee);
+                    accountRepository.insert(Account.newEmployeeAccount(id, now));
+                    return saved;
+                });
+            } catch (EmployeeIdAlreadyExistsException | AccountIdAlreadyExistsException collision) {
+                // Funcional ocupada por um cadastro concorrente: a transação foi desfeita; conta como tentativa.
             }
         }
         throw new EmployeeIdGenerationException();

@@ -24,6 +24,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.RequestEntity;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -63,6 +64,9 @@ class UserApiApplicationIT {
 
     @Autowired
     private Environment environment;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private ResponseEntity<String> postEmployee(String json) {
         HttpHeaders headers = new HttpHeaders();
@@ -131,6 +135,17 @@ class UserApiApplicationIT {
         assertThat(body.get("name").asText()).isEqualTo("Ana Souza");
         assertThat(body.get("email").asText()).isEqualTo("ana.souza.e2e@itau-unibanco.com.br");
         assertThat(body.get("status").asText()).isEqualTo("ACTIVE");
+
+        // R002-02 CA-02: o cadastro criou a conta EMPLOYEE, sem senha utilizável e com troca obrigatória
+        assertThat(jdbcTemplate.queryForList(
+            "SELECT type, employee_id, password_hash, password_change_required FROM accounts WHERE id = ?", id))
+            .singleElement()
+            .satisfies(row -> {
+                assertThat(row.get("type")).isEqualTo("EMPLOYEE");
+                assertThat(row.get("employee_id")).isEqualTo(id);
+                assertThat(row.get("password_hash")).isNull();
+                assertThat(row.get("password_change_required")).isEqualTo(true);
+            });
 
         String mine = "/employees?email=ana.souza.e2e@itau-unibanco.com.br";
         assertThat(listedIds(mine)).containsExactly(id);
