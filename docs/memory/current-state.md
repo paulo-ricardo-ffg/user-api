@@ -4,7 +4,9 @@
 
 - **Atualizado em:** 30/11/2026
 - **Fase:** 3 — segurança, na branch local `feat/fase-3-seguranca` (merge na `main` só ao fim da fase, com aprovação)
-- **Tarefa atual:** spec `002` (contas e autenticação). T01–T04 (domínio `domain.account` + regras ArchUnit) concluídas em 30/11/2026; próxima: T05 (portas e records da application).
+- **Tarefa atual:** spec `002` (contas e autenticação). T01–T07 concluídas em 30/11/2026 (commits `719a179` = T01–T04; T05–T07 = portas da application, `LoginService`, `RefreshSessionService`); próxima: T08–T10 (logout, usuário autenticado, troca de senha, primeiro ADMIN).
+  - Evidência T05–T07: `.\mvnw.cmd verify` (orquestrador) com código 0; Surefire 486, Failsafe 36, 0 falhas.
+  - Decisões internas T05–T07 (orquestrador): log de bloqueio com `System.Logger` da JDK na application, emitido após o commit; resultado transacional por `sealed interface` privada; texto "A nova senha deve ser diferente da atual."; `SensitiveToStringTest` no pacote raiz (T15 e T17 acrescentam métodos); `support/RecordingTransactionRunner` reaproveitável na T09–T11.
   - Evidência T01–T04: `.\mvnw.cmd verify` (orquestrador) com código 0; relatórios: Surefire 448 testes, Failsafe 36, 0 falhas/erros/ignorados.
   - Decisões internas e reversíveis do `java-developer`, aceitas pelo orquestrador e informadas ao usuário: `passwordHash()`/`lockedUntil()` em `Optional`; falha registrada em conta bloqueada é rejeitada; ADMIN sempre ativo na elegibilidade; `InvalidAccountDataException` estende `DomainException` e também cobre invariantes de `Session`; `SessionId.parse` só aceita UUID canônico; `toString` de `RefreshTokenHash` mascarado.
   - Pendente: remover `allowEmptyShould(true)` de `webSecurityDoesNotDependOnOutboundAdapters` na T16. A matriz do design cita `AccountTest#stateChangesOnlyThroughIntentMethods`, coberto por `#hasNoPublicSetters` e `#instanceFieldsArePrivate` (ajustar o nome na verification).
