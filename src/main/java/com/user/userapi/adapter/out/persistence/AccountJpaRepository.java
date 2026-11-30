@@ -10,7 +10,10 @@ import org.springframework.data.repository.query.Param;
 
 public interface AccountJpaRepository extends JpaRepository<AccountJpaEntity, String> {
 
-    /** {@code SELECT ... FOR UPDATE} no PostgreSQL: serializa as tentativas na mesma conta (R002-20 CA-06). */
+    /**
+     * O Hibernate gera {@code SELECT ... FOR NO KEY UPDATE} no PostgreSQL (confirmado na T14): serializa as tentativas
+     * na mesma conta (R002-20 CA-06) sem bloquear a conferência da FK ao gravar sessões da conta.
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from AccountJpaEntity a where a.id = :id")
     Optional<AccountJpaEntity> findByIdForUpdate(@Param("id") String id);

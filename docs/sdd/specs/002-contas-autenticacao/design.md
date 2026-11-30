@@ -12,7 +12,7 @@ Convenções:
 ## Visão geral
 
 ```
-POST /auth/login ──► AuthController ──► LoginUseCase ──► AccountRepository (SELECT ... FOR UPDATE)
+POST /auth/login ──► AuthController ──► LoginUseCase ──► AccountRepository (SELECT ... FOR NO KEY UPDATE)
                                                      ├─► PasswordHasher (BCrypt)
                                                      ├─► SessionRepository (nova sessão + hash do refresh)
                                                      └─► AccessTokenIssuer (JWT RS256)
@@ -171,7 +171,7 @@ Login, refresh e troca de senha precisam **confirmar** gravações mesmo quando 
 1. `now = Instant.now(clock)`.
 2. Se `!EmployeeId.isValid(id)` → `hasher.verifyAgainstDummy(password)` → `InvalidCredentialsException`.
 3. Em transação:
-   1. `account = accountRepository.findByIdForUpdate(id)` (`SELECT ... FOR UPDATE`). Ausente → verificação fictícia → falha.
+   1. `account = accountRepository.findByIdForUpdate(id)` (`SELECT ... FOR NO KEY UPDATE`). Ausente → verificação fictícia → falha.
    2. `holderActive = type == ADMIN || employeeRepository.findById(id).map(Employee::isActive).orElse(false)`.
    3. `account.loginEligibility(holderActive, now)` diferente de `ELIGIBLE` → verificação fictícia → falha, **sem contar tentativa** e sem mudar nada (R002-20 CA-07).
    4. Senha fora da `PasswordPolicy` (R002-06 CA-04, inclusive mais de 72 bytes) → verificação fictícia, e **conta como tentativa errada** (nenhuma senha gravada viola a política, então é certamente errada). Senão, `hasher.matches(password, hash)`.
@@ -179,7 +179,7 @@ Login, refresh e troca de senha precisam **confirmar** gravações mesmo quando 
    6. Certa → `account.registerSuccessfulAuthentication(now)`; `update`; `session = Session.open(SessionId.newRandom(), id, now)`; `insert`; `raw = refreshTokenGenerator.generate()`; `addRefreshToken(session.id(), RefreshTokenHash.of(raw), now)`; `access = issuer.issue(id, session.id(), now, session.accessTokenExpiry(now))` → `Success(IssuedTokens)`.
 4. Depois do commit: `Failure` → `InvalidCredentialsException` (sempre a mesma, sem motivo). `Success` → devolve os tokens.
 
-Concorrência das tentativas (R002-20 CA-06): o `SELECT ... FOR UPDATE` serializa as tentativas da mesma conta; nenhuma contagem se perde. A verificação BCrypt acontece com a linha travada (custo 10, ver "Decisões internas"); isso só serializa logins da **mesma** conta, o que é aceitável.
+Concorrência das tentativas (R002-20 CA-06): o `SELECT ... FOR NO KEY UPDATE` serializa as tentativas da mesma conta; nenhuma contagem se perde. A verificação BCrypt acontece com a linha travada (custo 10, ver "Decisões internas"); isso só serializa logins da **mesma** conta, o que é aceitável.
 
 Tempo de resposta (R002-06 CA-03): todo caminho de falha passa por uma verificação BCrypt real ou fictícia. O caminho "senha errada" ainda grava a contagem (uma escrita a mais); a diferença residual de tempo é registrada nos riscos.
 
@@ -353,7 +353,7 @@ Um único `SecurityFilterChain`:
 
 ## Dados
 
-Migration nova: `src/main/resources/db/migration/V2__create_accounts_and_sessions.sql`. A `V1` não é editada (R002-04 CA-01). **Nenhum `INSERT`**: a migration não cria contas nem copia funcionários (Dúvidas 1 e 12); os registros de sandbox ficam sem conta e podem ser recriados à parte, com aprovação própria.
+Migration nova: `src/main/resources/db/migration/V2__create_accounts_and_sessions.sql`, com a correção `V3__fix_accounts_employee_link_check.sql` (30/11/2026, decisão do usuário: a T14 mostrou que `employee_id = id` com `employee_id` nulo dá `NULL`, aceito pelo `CHECK`; a V3 recria `ck_accounts_employee_link` exigindo `employee_id IS NOT NULL`. A V2 já commitada não é editada). A `V1` não é editada (R002-04 CA-01). **Nenhum `INSERT`**: a migration não cria contas nem copia funcionários (Dúvidas 1 e 12); os registros de sandbox ficam sem conta e podem ser recriados à parte, com aprovação própria.
 
 ```sql
 CREATE TABLE accounts (
@@ -418,7 +418,7 @@ Notas:
 ### Adaptador de persistência
 - **Entidades:** `AccountJpaEntity` (`accounts`; `type` com `@Enumerated(STRING)` reutilizando `AccountType`; `employeeId` como `String`, sem relacionamento JPA), `SessionJpaEntity` (`sessions`; `@Id UUID`), `RefreshTokenJpaEntity` (`refresh_tokens`; `@Id String tokenHash`). Sem `@Version`: toda alteração de conta passa por `findByIdForUpdate`; sessões e tokens mudam por atualizações condicionais. Construtor protegido sem argumentos, sem setters públicos, como na spec 001. Inserção de entidade com id atribuído: usar `persist` via `EntityManager` ou `Persistable#isNew` para não fazer `merge` (**conferir** na documentação do Spring Data JPA; com `@Id` atribuído e sem `@Version`, `save` faria `merge`).
 - **Repositórios Spring Data:**
-  - `AccountJpaRepository`: `findByIdForUpdate` com `@Lock(LockModeType.PESSIMISTIC_WRITE)` e `@Query` (gera `SELECT ... FOR UPDATE` no PostgreSQL; **conferir** no Hibernate 6); `existsByType(AccountType.ADMIN)`.
+  - `AccountJpaRepository`: `findByIdForUpdate` com `@Lock(LockModeType.PESSIMISTIC_WRITE)` e `@Query` (o Hibernate 6 gera `SELECT ... FOR NO KEY UPDATE` no PostgreSQL, confirmado na T14 por `AccountPersistenceAdapterIT#forUpdateSerializesConcurrentTransactions`; dois logins na mesma conta se serializam, e a conferência da FK ao gravar sessões não espera o lock); `existsByType(AccountType.ADMIN)`.
   - `SessionJpaRepository`: `@Modifying` `update ... set revokedAt, revocationReason where id = :id and revokedAt is null` (devolve `int`); idem por `accountId`.
   - `RefreshTokenJpaRepository`: `@Modifying` `update ... set usedAt = :now where tokenHash = :hash and usedAt is null` (devolve `int`).
   - Atualizações em lote com `@Modifying(flushAutomatically = true, clearAutomatically = true)` para não deixar entidades desatualizadas no contexto de persistência (**conferir**).
@@ -509,7 +509,7 @@ Nenhuma outra biblioteca: SHA-256, `SecureRandom`, base64 e leitura de PKCS#8 us
 | Unitário de infraestrutura/adaptadores | `RsaPrivateKeyLoader` (vazia, lixo, chave EC, RSA de 1024 bits, PEM completo, base64 puro; mensagem cita a variável e não contém a entrada), `BCryptPasswordHasher` (hash começa com `$2`, 60 caracteres, `matches`, verificação fictícia), `SecureRandomRefreshTokenGenerator` (43 caracteres base64url, valores distintos), `JwtAccessTokenIssuer` + decoder de `JwtConfiguration` (RS256, `iss`, `sub`, `sid`, `exp`; recusa expirado, assinatura adulterada, outra chave, `none`, HS256 com a chave pública, outro emissor), conversor (ignora claims forjados; vazio → exceção de autenticação), validador `@ValidPassword`, `toString` mascarado de todos os records sensíveis, `FirstAdminInitializer` (log com a funcional e sem a senha) | JUnit 5 + Mockito; chaves RSA geradas no próprio teste (`KeyPairGenerator`), nunca gravadas em arquivo |
 | Web (contrato) | `AuthController` (200 com corpo e `no-store`, sem `Set-Cookie`; 400 corpo malformado/vazio/propriedade desconhecida/campo ausente; 401 do login idênticos entre todos os casos; refresh 200/401/403; logout 204/401; troca 204/400 por campo/401) e `SecurityRulesWebTest` (401 sem token e com token inválido nas três rotas de funcionário, sem `error_description`; 403 com troca obrigatória; logout e troca permitidos com troca obrigatória; login e refresh públicos mesmo com `Authorization` expirado; Swagger público; sem sessão nem cookie). Os testes web existentes da spec 001 passam a mandar um Bearer válido | `@WebMvcTest` + MockMvc + configuração de teste que importa a cadeia real (`SecurityConfiguration`, conversor, entry point, handler) com decoder montado pela mesma fábrica de produção e chave gerada no teste; casos de uso mockados (`@MockitoBean`) |
 | Arquitetura | Regras existentes + domínio e application sem `org.springframework.security..` e sem `com.nimbusds..` (R002-01 CA-03); `adapter.in.web.security` não depende de `adapter.out` | ArchUnit |
-| Integração de persistência | `AccountPersistenceAdapterIT` (PK repetida → exceção; `FOR UPDATE` serializa duas transações; `existsAdmin`; lock consultivo; restrições `ck_accounts_*`), `SessionPersistenceAdapterIT` (revogação condicional; `markRefreshTokenUsed` só uma vez em duas transações concorrentes; índice parcial recusa segundo token atual), `MigrationUpgradeIT` (banco migrado só com a `V1` + um funcionário de sandbox → aplica só a `V2`, nenhuma conta criada) | Testcontainers (`postgres:17-alpine`), `@DataJpaTest` sem transação de teste, como na spec 001; Flyway programático no `MigrationUpgradeIT` |
+| Integração de persistência | `AccountPersistenceAdapterIT` (PK repetida → exceção; `FOR NO KEY UPDATE` serializa duas transações; `existsAdmin`; lock consultivo; restrições `ck_accounts_*`), `SessionPersistenceAdapterIT` (revogação condicional; `markRefreshTokenUsed` só uma vez em duas transações concorrentes; índice parcial recusa segundo token atual), `MigrationUpgradeIT` (banco migrado só com a `V1` + um funcionário de sandbox → aplica só a `V2`, nenhuma conta criada) | Testcontainers (`postgres:17-alpine`), `@DataJpaTest` sem transação de teste, como na spec 001; Flyway programático no `MigrationUpgradeIT` |
 | Integração ponta a ponta | `AuthenticationFlowIT`, `PasswordAndLockoutIT`, `RefreshConcurrencyIT`, `EmployeeAccountIT`, `FirstAdminBootstrapIT`, `StartupFailureIT`, `OpenApiDocumentIT` e `UserApiApplicationIT` ajustado (ver matriz) | `@SpringBootTest(RANDOM_PORT)` + `TestRestTemplate` + Testcontainers + `MutableClock` `@Primary` + `OutputCaptureExtension` para os logs |
 | Fumaça no Compose | Subida com as variáveis novas; funcional do `ADMIN` no log; login, troca obrigatória, nova senha, chamadas com Bearer, refresh, logout; os 61 checks da spec 001 passam a usar Bearer | `scripts/smoke-test.ps1`, saída na `verification.md` |
 

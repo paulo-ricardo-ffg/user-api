@@ -19,6 +19,15 @@ class MigrationFilesTest {
 
     private static final String V1 = "/db/migration/V1__create_departments_and_employees.sql";
     private static final String V2 = "/db/migration/V2__create_accounts_and_sessions.sql";
+    private static final String V3 = "/db/migration/V3__fix_accounts_employee_link_check.sql";
+
+    /**
+     * SHA-256 da V2 no commit 06577f6, com quebras de linha normalizadas para LF. Obtido com
+     * {@code git show 06577f6:src/main/resources/db/migration/V2__create_accounts_and_sessions.sql | tr -d '\r'
+     * | sha256sum}.
+     */
+    private static final String V2_SHA256_AT_06577F6 =
+        "447c21e43b3788b488b74cabceb0f5e939194c6a5d0d74d737eae2886316f157";
 
     /**
      * SHA-256 da V1 no commit 07728c8, com quebras de linha normalizadas para LF. Obtido com
@@ -50,10 +59,30 @@ class MigrationFilesTest {
     // R002-04: a V2 não cria contas nem copia funcionários (comentários ignorados)
     @Test
     void v2HasNoInsert() throws IOException {
-        String sql = read(V2);
-        String withoutComments = LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(sql).replaceAll(" ")).replaceAll(" ");
+        String withoutComments = withoutComments(read(V2));
 
         assertThat(withoutComments).contains("CREATE TABLE accounts");
         assertThat(INSERT.matcher(withoutComments.toLowerCase(Locale.ROOT)).find()).isFalse();
+    }
+
+    // Regra das migrations: a V2, já commitada, também não é editada; correções entram em versões novas (V3)
+    @Test
+    void v2IsUnchangedSinceCommit06577f6() throws IOException, NoSuchAlgorithmException {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(read(V2).getBytes(StandardCharsets.UTF_8));
+
+        assertThat(HexFormat.of().formatHex(digest)).isEqualTo(V2_SHA256_AT_06577F6);
+    }
+
+    // R002-04: a V3 só corrige a restrição; não cria contas nem copia funcionários
+    @Test
+    void v3HasNoInsert() throws IOException {
+        String withoutComments = withoutComments(read(V3));
+
+        assertThat(withoutComments).contains("ck_accounts_employee_link", "employee_id IS NOT NULL");
+        assertThat(INSERT.matcher(withoutComments.toLowerCase(Locale.ROOT)).find()).isFalse();
+    }
+
+    private static String withoutComments(String sql) {
+        return LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(sql).replaceAll(" ")).replaceAll(" ");
     }
 }
