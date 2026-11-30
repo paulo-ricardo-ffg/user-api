@@ -2,9 +2,12 @@
 
 > Atualize ao fim de cada tarefa relevante. Qualquer sessão nova começa lendo este arquivo.
 
-- **Atualizado em:** 29/11/2026
+- **Atualizado em:** 30/11/2026
 - **Fase:** 3 — segurança, na branch local `feat/fase-3-seguranca` (merge na `main` só ao fim da fase, com aprovação)
-- **Tarefa atual:** spec `002` (contas e autenticação), implementação a partir da T01 (após o commit da documentação).
+- **Tarefa atual:** spec `002` (contas e autenticação). T01–T04 (domínio `domain.account` + regras ArchUnit) concluídas em 30/11/2026; próxima: T05 (portas e records da application).
+  - Evidência T01–T04: `.\mvnw.cmd verify` (orquestrador) com código 0; relatórios: Surefire 448 testes, Failsafe 36, 0 falhas/erros/ignorados.
+  - Decisões internas e reversíveis do `java-developer`, aceitas pelo orquestrador e informadas ao usuário: `passwordHash()`/`lockedUntil()` em `Optional`; falha registrada em conta bloqueada é rejeitada; ADMIN sempre ativo na elegibilidade; `InvalidAccountDataException` estende `DomainException` e também cobre invariantes de `Session`; `SessionId.parse` só aceita UUID canônico; `toString` de `RefreshTokenHash` mascarado.
+  - Pendente: remover `allowEmptyShould(true)` de `webSecurityDoesNotDependOnOutboundAdapters` na T16. A matriz do design cita `AccountTest#stateChangesOnlyThroughIntentMethods`, coberto por `#hasNoPublicSetters` e `#instanceFieldsArePrivate` (ajustar o nome na verification).
 - **Plano da Fase 3 (decisão do usuário em 29/11/2026):** 3 specs: `002` contas e autenticação (login, JWT, refresh rotativo, senhas, bloqueio, primeiro ADMIN); `003` autorização e operações (política, alcance na consulta, GET por id, PATCH, reativação, redefinição, senha temporária no POST); `004` auditoria e perfil `demo` (roteiro no README).
 - **Fase 2 aprovada em 29/11/2026.** Commits de fechamento: `3091665` (tradução dos comentários) e `221f0c0` (finalização).
 
