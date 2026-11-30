@@ -31,3 +31,6 @@ app:
       # Chave privada RSA (PKCS#8, base64). Sem valor padrão: a aplicação não sobe sem ela (R002-08).
       private-key: ${APP_SECURITY_JWT_PRIVATE_KEY}
       issuer: ${APP_SECURITY_JWT_ISSUER:user-api}
+    admin:
+      # Só é exigida enquanto não existir conta ADMIN (R002-21).
+      initial-password: ${APP_SECURITY_ADMIN_INITIAL_PASSWORD:}

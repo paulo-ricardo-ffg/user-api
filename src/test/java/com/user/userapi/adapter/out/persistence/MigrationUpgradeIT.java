@@ -10,6 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.output.MigrateResult;
@@ -108,12 +109,18 @@ class MigrationUpgradeIT {
                 "--spring.datasource.username=" + POSTGRES.getUsername(),
                 "--spring.datasource.password=" + POSTGRES.getPassword(),
                 // Spec 002: a aplicação não sobe sem a chave do JWT; chave gerada em memória (R002-08 CA-02).
-                "--app.security.jwt.private-key=" + TestJwtKeys.privateKeyBase64())) {
+                "--app.security.jwt.private-key=" + TestJwtKeys.privateKeyBase64(),
+                // Spec 002 (T18): sem ADMIN no banco, a subida cria o primeiro e exige a senha inicial (R002-21);
+                // senha fictícia sorteada no teste, dentro das regras do R002-18.
+                "--app.security.admin.initial-password=Senha-Ficticia-Teste-" + UUID.randomUUID())) {
             Flyway applicationFlyway = context.getBean(Flyway.class);
             assertThat(applicationFlyway.info().pending()).isEmpty();
             assertThat(applicationFlyway.info().applied()).hasSize(3);
             assertThat(context.getBean(Environment.class).getProperty("spring.jpa.hibernate.ddl-auto"))
                 .isEqualTo("validate");
         }
+        // A única conta existente é o ADMIN criado na subida; os funcionários de sandbox continuam sem conta.
+        assertThat(count("SELECT count(*) FROM accounts WHERE type = 'EMPLOYEE'")).isZero();
+        assertThat(count("SELECT count(*) FROM accounts WHERE type = 'ADMIN'")).isEqualTo(1);
     }
 }

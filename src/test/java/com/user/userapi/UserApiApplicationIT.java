@@ -112,17 +112,25 @@ class UserApiApplicationIT {
         return execution.execute(request, body);
     };
 
+    /**
+     * Senha inicial fictícia do primeiro ADMIN, sorteada a cada execução (dentro das regras do R002-18): desde a T18,
+     * a subida cria o primeiro ADMIN e exige a senha enquanto não houver nenhum (R002-21). Nunca gravada em arquivo.
+     */
+    private static final String TEST_ADMIN_INITIAL_PASSWORD = "Senha-Ficticia-Teste-" + UUID.randomUUID();
+
     /** Chave RSA gerada em memória para esta JVM de teste (nunca gravada em arquivo; R002-08 CA-02). */
     @DynamicPropertySource
     static void securityProperties(DynamicPropertyRegistry registry) {
         registry.add("app.security.jwt.private-key", TestJwtKeys::privateKeyBase64);
+        registry.add("app.security.admin.initial-password", () -> TEST_ADMIN_INITIAL_PASSWORD);
     }
 
     /**
-     * Spec 002: a API passou a exigir autenticação. Até o login existir (T17) e o ajuste completo deste teste (T23),
-     * as requisições usam uma conta ADMIN fictícia, sem troca obrigatória, e uma sessão gravadas direto pelas portas
-     * de persistência; o access token é emitido pelo emissor real da aplicação (chave de teste) e passa por toda a
-     * validação real da cadeia (assinatura, emissor, tempo e leitura da sessão no banco).
+     * Spec 002: a API passou a exigir autenticação. Até o ajuste completo deste teste (T23), as requisições usam uma
+     * conta ADMIN fictícia própria, sem troca obrigatória, e uma sessão gravadas direto pelas portas de persistência
+     * (o ADMIN criado na subida exige troca de senha antes de acessar {@code /employees}); o access token é emitido
+     * pelo emissor real da aplicação (chave de teste) e passa por toda a validação real da cadeia (assinatura,
+     * emissor, tempo e leitura da sessão no banco).
      */
     @BeforeEach
     void authenticateAsTestAdmin() {
@@ -193,6 +201,21 @@ class UserApiApplicationIT {
         assertThat(applied).extracting(info -> info.getVersion().getVersion()).contains("1");
         assertThat(applied).allSatisfy(info -> assertThat(info.getState().isFailed()).isFalse());
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
+    }
+
+    // R002-21 CA-01 (T18): a subida criou o primeiro ADMIN, com hash BCrypt e troca obrigatória (detalhes na T22)
+    @Test
+    void firstAdminIsCreatedOnStartup() {
+        assertThat(jdbcTemplate.queryForList(
+            "SELECT id, password_hash, password_change_required FROM accounts WHERE type = 'ADMIN' AND id <> ?",
+            TEST_ADMIN_ID.value()))
+            .singleElement()
+            .satisfies(row -> {
+                assertThat((String) row.get("id")).matches("[1-9][0-9]{8}");
+                assertThat((String) row.get("password_hash")).startsWith("$2").hasSize(60)
+                    .doesNotContain(TEST_ADMIN_INITIAL_PASSWORD);
+                assertThat(row.get("password_change_required")).isEqualTo(true);
+            });
     }
 
     // R001-08 CA-01, R001-09 CA-01, CA-06, R001-11 CA-01: POST -> GET -> DELETE -> GET padrão / INACTIVE

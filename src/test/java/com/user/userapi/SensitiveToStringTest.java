@@ -2,9 +2,14 @@ package com.user.userapi;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.user.userapi.adapter.in.web.ChangePasswordRequest;
+import com.user.userapi.adapter.in.web.LoginRequest;
+import com.user.userapi.adapter.in.web.RefreshRequest;
+import com.user.userapi.adapter.in.web.TokenResponse;
 import com.user.userapi.application.account.ChangePasswordCommand;
 import com.user.userapi.application.account.IssuedTokens;
 import com.user.userapi.application.account.LoginCommand;
+import com.user.userapi.infrastructure.AdminBootstrapProperties;
 import com.user.userapi.infrastructure.JwtProperties;
 import com.user.userapi.support.TestJwtKeys;
 import java.time.Instant;
@@ -53,5 +58,35 @@ class SensitiveToStringTest {
             .doesNotContain(privateKey.substring(0, 32))
             .contains("***")
             .contains("user-api");
+    }
+
+    // T17: DTOs da web com senha ou token
+    @Test
+    void webRecordsMaskSecrets() {
+        String login = new LoginRequest("123456789", PASSWORD).toString();
+        assertThat(login).doesNotContain(PASSWORD).contains("123456789").contains("***");
+
+        String refresh = new RefreshRequest(REFRESH_TOKEN).toString();
+        assertThat(refresh).doesNotContain(REFRESH_TOKEN).contains("***");
+
+        String change = new ChangePasswordRequest(PASSWORD, OTHER_PASSWORD).toString();
+        assertThat(change).doesNotContain(PASSWORD).doesNotContain(OTHER_PASSWORD).contains("***");
+
+        Instant sessionEnd = Instant.parse("2026-11-30T14:00:00Z");
+        String tokens = new TokenResponse(ACCESS_TOKEN, "Bearer", 900, REFRESH_TOKEN, sessionEnd, false).toString();
+        assertThat(tokens)
+            .doesNotContain(ACCESS_TOKEN)
+            .doesNotContain(REFRESH_TOKEN)
+            .contains("***")
+            .contains("900")
+            .contains(sessionEnd.toString());
+    }
+
+    // T18: senha inicial do primeiro ADMIN
+    @Test
+    void adminPropertiesMaskPassword() {
+        String admin = new AdminBootstrapProperties(PASSWORD).toString();
+
+        assertThat(admin).doesNotContain(PASSWORD).contains("***");
     }
 }

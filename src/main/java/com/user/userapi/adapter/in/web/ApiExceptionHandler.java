@@ -1,6 +1,12 @@
 package com.user.userapi.adapter.in.web;
 
 import com.fasterxml.jackson.databind.exc.PropertyBindingException;
+import com.user.userapi.application.account.CurrentPasswordMismatchException;
+import com.user.userapi.application.account.InvalidCredentialsException;
+import com.user.userapi.application.account.InvalidNewPasswordException;
+import com.user.userapi.application.account.InvalidRefreshTokenException;
+import com.user.userapi.application.account.PasswordChangeRequiredException;
+import com.user.userapi.application.account.SessionNoLongerValidException;
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
 import com.user.userapi.application.employee.EmployeeConcurrentUpdateException;
 import com.user.userapi.application.employee.EmployeeNotFoundException;
@@ -62,6 +68,19 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     static final String CONCURRENT_UPDATE_DETAIL = "O funcionário foi alterado por outra operação. Tente novamente.";
     static final String INTERNAL_ERROR_TITLE = "Erro interno";
     static final String INTERNAL_ERROR_DETAIL = "Erro interno. Tente novamente mais tarde.";
+    static final String UNAUTHORIZED_TITLE = "Não autenticado";
+    static final String LOGIN_FAILED_DETAIL = "Funcional ou senha inválidos.";
+    static final String REFRESH_FAILED_DETAIL = "Sessão inválida ou expirada. Faça login novamente.";
+    static final String SESSION_INVALID_DETAIL = "Autenticação ausente, inválida ou expirada.";
+    static final String FORBIDDEN_TITLE = "Acesso negado";
+    static final String REFRESH_PASSWORD_CHANGE_DETAIL =
+        "A troca de senha é obrigatória. Faça login novamente e troque a senha.";
+    static final String CURRENT_PASSWORD_FIELD = "currentPassword";
+    static final String CURRENT_PASSWORD_MISMATCH_MESSAGE = "Senha atual incorreta.";
+    static final String NEW_PASSWORD_FIELD = "newPassword";
+
+    /** Valor do {@code WWW-Authenticate} de todo 401, sem parâmetros de erro (design 002, "Contratos da API"). */
+    static final String BEARER_CHALLENGE = "Bearer";
 
     private static final Logger LOG = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
@@ -187,6 +206,47 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return respond(problem(HttpStatus.CONFLICT, CONFLICT_TITLE, CONCURRENT_UPDATE_DETAIL));
     }
 
+    // ---- Autenticação (spec 002): textos fixos, nunca a mensagem da exceção (R002-24 CA-01) ----
+
+    /** Todo caso de falha do login recebe exatamente a mesma resposta (R002-06 CA-01, CA-02). */
+    @ExceptionHandler(InvalidCredentialsException.class)
+    ResponseEntity<ProblemDetail> handleInvalidCredentials(InvalidCredentialsException ex) {
+        return unauthorized(LOGIN_FAILED_DETAIL);
+    }
+
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    ResponseEntity<ProblemDetail> handleInvalidRefreshToken(InvalidRefreshTokenException ex) {
+        return unauthorized(REFRESH_FAILED_DETAIL);
+    }
+
+    /** Sessão que deixou de valer entre o filtro e o caso de uso: mesmo texto do 401 da cadeia de segurança. */
+    @ExceptionHandler(SessionNoLongerValidException.class)
+    ResponseEntity<ProblemDetail> handleSessionNoLongerValid(SessionNoLongerValidException ex) {
+        return unauthorized(SESSION_INVALID_DETAIL);
+    }
+
+    /** Refresh durante a troca obrigatória de senha (R002-19 CA-04). */
+    @ExceptionHandler(PasswordChangeRequiredException.class)
+    ResponseEntity<ProblemDetail> handlePasswordChangeRequired(PasswordChangeRequiredException ex) {
+        return respond(problem(HttpStatus.FORBIDDEN, FORBIDDEN_TITLE, REFRESH_PASSWORD_CHANGE_DETAIL));
+    }
+
+    /** Senha atual errada na troca (R002-16 CA-04): 400 no campo da senha atual, inclusive quando bloqueia. */
+    @ExceptionHandler(CurrentPasswordMismatchException.class)
+    ResponseEntity<ProblemDetail> handleCurrentPasswordMismatch(CurrentPasswordMismatchException ex) {
+        return respond(badRequest(VALIDATION_DETAIL,
+            List.of(new FieldViolation(CURRENT_PASSWORD_FIELD, CURRENT_PASSWORD_MISMATCH_MESSAGE))));
+    }
+
+    /** Nova senha fora das regras ou igual à atual (R002-16 CA-05, R002-18): uma mensagem por regra. */
+    @ExceptionHandler(InvalidNewPasswordException.class)
+    ResponseEntity<ProblemDetail> handleInvalidNewPassword(InvalidNewPasswordException ex) {
+        List<FieldViolation> errors = ex.messages().stream()
+            .map(message -> new FieldViolation(NEW_PASSWORD_FIELD, message))
+            .toList();
+        return respond(badRequest(VALIDATION_DETAIL, errors));
+    }
+
     /**
      * Qualquer outro erro (inclusive tentativas de gerar funcional esgotadas): 500 genérico. O stack trace vai
      * só para o log do servidor, com o método e o caminho; o corpo da requisição e a query nunca são registrados.
@@ -201,6 +261,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static ResponseEntity<ProblemDetail> respond(ProblemDetail problem) {
         return ResponseEntity.status(problem.getStatus()).body(problem);
+    }
+
+    private static ResponseEntity<ProblemDetail> unauthorized(String detail) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+            .header(HttpHeaders.WWW_AUTHENTICATE, BEARER_CHALLENGE)
+            .body(problem(HttpStatus.UNAUTHORIZED, UNAUTHORIZED_TITLE, detail));
     }
 
     private static ProblemDetail problem(HttpStatus status, String title, String detail) {
