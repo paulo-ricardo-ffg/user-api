@@ -13,7 +13,6 @@ import com.user.userapi.domain.employee.EmployeeId;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
@@ -61,7 +60,7 @@ public class EmployeePersistenceAdapter implements EmployeeRepository {
         try {
             return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(employee)));
         } catch (DataIntegrityViolationException violation) {
-            String constraint = constraintName(violation);
+            String constraint = ConstraintViolations.nameOf(violation);
             if (EMAIL_UNIQUE_CONSTRAINT.equalsIgnoreCase(constraint)) {
                 throw new EmailAlreadyInUseException();
             }
@@ -93,17 +92,5 @@ public class EmployeePersistenceAdapter implements EmployeeRepository {
         Page<EmployeeJpaEntity> result = repository.findAll(specification, pageRequest);
         return new PageResult<>(result.getContent().stream().map(mapper::toDomain).toList(),
             result.getTotalElements(), page.page(), page.size());
-    }
-
-    /** Nome da constraint violada informado pelo Hibernate, ou {@code null} quando desconhecido. */
-    private static String constraintName(DataIntegrityViolationException violation) {
-        Throwable cause = violation;
-        while (cause != null) {
-            if (cause instanceof ConstraintViolationException hibernateViolation) {
-                return hibernateViolation.getConstraintName();
-            }
-            cause = cause.getCause() == cause ? null : cause.getCause();
-        }
-        return null;
     }
 }
