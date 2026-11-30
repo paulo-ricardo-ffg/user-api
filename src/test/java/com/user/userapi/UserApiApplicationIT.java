@@ -30,6 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -126,8 +127,8 @@ class UserApiApplicationIT {
     }
 
     /**
-     * Spec 002: a API passou a exigir autenticação. Até o ajuste completo deste teste (T23), as requisições usam uma
-     * conta ADMIN fictícia própria, sem troca obrigatória, e uma sessão gravadas direto pelas portas de persistência
+     * Spec 002 (T23): a API passou a exigir autenticação. As requisições do {@link #rest} usam uma conta ADMIN
+     * fictícia própria, sem troca obrigatória, e uma sessão gravadas direto pelas portas de persistência
      * (o ADMIN criado na subida exige troca de senha antes de acessar {@code /employees}); o access token é emitido
      * pelo emissor real da aplicação (chave de teste) e passa por toda a validação real da cadeia (assinatura,
      * emissor, tempo e leitura da sessão no banco).
@@ -193,14 +194,57 @@ class UserApiApplicationIT {
         assertThat(fields).contains(field);
     }
 
-    // R001-13 CA-01: o Flyway cria o schema e o Hibernate só o valida
+    // R001-13 CA-01; R002-04 CA-03: num banco vazio, todas as migrations (V1, V2 e a correção V3) são aplicadas em
+    // ordem, nada fica pendente e o Hibernate só valida o schema
     @Test
     void contextLoadsWithMigrationsAndValidate() {
         MigrationInfo[] applied = flyway.info().applied();
 
-        assertThat(applied).extracting(info -> info.getVersion().getVersion()).contains("1");
+        assertThat(applied).extracting(info -> info.getVersion().getVersion()).containsExactly("1", "2", "3");
         assertThat(applied).allSatisfy(info -> assertThat(info.getState().isFailed()).isFalse());
+        assertThat(flyway.info().pending()).isEmpty();
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
+    }
+
+    /** Cliente sem o interceptor do Bearer, para as requisições sem autenticação. */
+    private TestRestTemplate anonymous() {
+        return new TestRestTemplate(new RestTemplateBuilder().rootUri(rest.getRootUri()));
+    }
+
+    private void assertUnauthorizedProblem(ResponseEntity<String> response) throws Exception {
+        assertProblem(response, HttpStatus.UNAUTHORIZED);
+        JsonNode body = objectMapper.readTree(response.getBody());
+        assertThat(body.get("title").asText()).isEqualTo("Não autenticado");
+        assertThat(body.get("detail").asText()).isEqualTo("Autenticação ausente, inválida ou expirada.");
+        assertThat(response.getHeaders().get(HttpHeaders.WWW_AUTHENTICATE)).containsExactly("Bearer");
+    }
+
+    // R002-22 CA-01: sem Authorization, GET/POST /employees e DELETE /employees/{id} → 401 em Problem Details,
+    // e nada é gravado
+    @Test
+    void employeeRoutesWithoutTokenReturn401EndToEnd() throws Exception {
+        TestRestTemplate anonymous = anonymous();
+        String email = "sem.token.e2e@itau-unibanco.com.br";
+        HttpHeaders json = new HttpHeaders();
+        json.setContentType(MediaType.APPLICATION_JSON);
+
+        assertUnauthorizedProblem(anonymous.getForEntity("/employees", String.class));
+        assertUnauthorizedProblem(anonymous.postForEntity("/employees", new HttpEntity<>("""
+            {"name": "Sem Token", "email": "%s", "department": "Tecnologia", "role": "COORD"}
+            """.formatted(email), json), String.class));
+        assertUnauthorizedProblem(anonymous.exchange("/employees/123456789", HttpMethod.DELETE, null, String.class));
+
+        assertThat(listedIds("/employees?email=" + email)).isEmpty();
+    }
+
+    // Dúvida 1 do design = A (negação por padrão): sem token, rota inexistente e método não aceito → 401;
+    // com token, os mesmos casos chegam ao 404 e ao 405 (testes abaixo, que usam o Bearer da sessão de teste)
+    @Test
+    void unknownRouteAndWrongMethodWithoutTokenReturn401EndToEnd() throws Exception {
+        TestRestTemplate anonymous = anonymous();
+
+        assertUnauthorizedProblem(anonymous.getForEntity("/inexistente", String.class));
+        assertUnauthorizedProblem(anonymous.getForEntity("/employees/123456789", String.class));
     }
 
     // R002-21 CA-01 (T18): a subida criou o primeiro ADMIN, com hash BCrypt e troca obrigatória (detalhes na T22)
