@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -37,6 +38,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * T15: tratamento global de erros com Problem Details e sem detalhe interno (R001-12).
  */
 @WebMvcTest(EmployeeController.class)
+@Import(ValidBearerTestConfiguration.class)
 @TestPropertySource(properties = "app.employee.email-domain=itau-unibanco.com.br")
 class ApiExceptionHandlerTest {
 

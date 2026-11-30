@@ -1,7 +1,9 @@
 package com.user.userapi.infrastructure;
 
+import com.user.userapi.application.account.port.in.LoadAuthenticatedUserUseCase;
 import com.user.userapi.application.account.port.out.AccountRepository;
 import com.user.userapi.application.account.port.out.SessionRepository;
+import com.user.userapi.application.account.service.LoadAuthenticatedUserService;
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
 import com.user.userapi.application.employee.port.in.ListEmployeesUseCase;
@@ -64,5 +66,14 @@ public class UseCaseConfiguration {
     @Bean
     public DepartmentQuery departmentQuery(DepartmentRepository departmentRepository) {
         return new DepartmentQueryService(departmentRepository);
+    }
+
+    /** Usado a cada requisição pelo conversor do JWT (R002-14). Os demais serviços de conta entram na T18. */
+    @Bean
+    public LoadAuthenticatedUserUseCase loadAuthenticatedUserUseCase(SessionRepository sessionRepository,
+                                                                     AccountRepository accountRepository,
+                                                                     EmployeeRepository employeeRepository,
+                                                                     Clock clock) {
+        return new LoadAuthenticatedUserService(sessionRepository, accountRepository, employeeRepository, clock);
     }
 }

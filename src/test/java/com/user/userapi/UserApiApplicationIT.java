@@ -4,11 +4,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.user.userapi.application.account.port.out.AccessTokenIssuer;
+import com.user.userapi.application.account.port.out.AccountRepository;
+import com.user.userapi.application.account.port.out.PasswordHasher;
+import com.user.userapi.application.account.port.out.SessionRepository;
+import com.user.userapi.domain.account.Account;
+import com.user.userapi.domain.account.AccountType;
+import com.user.userapi.domain.account.Session;
+import com.user.userapi.domain.account.SessionId;
+import com.user.userapi.domain.employee.EmployeeId;
+import com.user.userapi.support.TestJwtKeys;
 import java.net.URI;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -24,7 +38,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.RequestEntity;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -67,6 +84,65 @@ class UserApiApplicationIT {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private AccountRepository accountRepository;
+
+    @Autowired
+    private SessionRepository sessionRepository;
+
+    @Autowired
+    private PasswordHasher passwordHasher;
+
+    @Autowired
+    private AccessTokenIssuer accessTokenIssuer;
+
+    @Autowired
+    private Clock clock;
+
+    /** Funcional fictícia do ADMIN de teste (fora do padrão dos registros criados pelos testes). */
+    private static final EmployeeId TEST_ADMIN_ID = EmployeeId.of("900000009");
+
+    /** Cabeçalho Authorization da sessão de teste, criado uma vez por classe. */
+    private static volatile String bearer;
+
+    /** Põe o Bearer da sessão de teste em toda requisição do {@link TestRestTemplate}. */
+    private static final ClientHttpRequestInterceptor BEARER_INTERCEPTOR = (request, body, execution) -> {
+        request.getHeaders().set(HttpHeaders.AUTHORIZATION, bearer);
+        return execution.execute(request, body);
+    };
+
+    /** Chave RSA gerada em memória para esta JVM de teste (nunca gravada em arquivo; R002-08 CA-02). */
+    @DynamicPropertySource
+    static void securityProperties(DynamicPropertyRegistry registry) {
+        registry.add("app.security.jwt.private-key", TestJwtKeys::privateKeyBase64);
+    }
+
+    /**
+     * Spec 002: a API passou a exigir autenticação. Até o login existir (T17) e o ajuste completo deste teste (T23),
+     * as requisições usam uma conta ADMIN fictícia, sem troca obrigatória, e uma sessão gravadas direto pelas portas
+     * de persistência; o access token é emitido pelo emissor real da aplicação (chave de teste) e passa por toda a
+     * validação real da cadeia (assinatura, emissor, tempo e leitura da sessão no banco).
+     */
+    @BeforeEach
+    void authenticateAsTestAdmin() {
+        if (bearer == null) {
+            Instant now = Instant.now(clock);
+            if (!accountRepository.existsById(TEST_ADMIN_ID)) {
+                // Senha aleatória descartada: só serve para a conta ter um hash válido; ninguém faz login com ela.
+                accountRepository.insert(Account.restore(TEST_ADMIN_ID, AccountType.ADMIN,
+                    passwordHasher.hash(UUID.randomUUID().toString()), false, 0, null, now, now));
+            }
+            Session session = Session.open(SessionId.newRandom(), TEST_ADMIN_ID, now);
+            sessionRepository.insert(session);
+            bearer = "Bearer " + accessTokenIssuer.issue(TEST_ADMIN_ID, session.id(), now,
+                session.accessTokenExpiry(now));
+        }
+        List<ClientHttpRequestInterceptor> interceptors = rest.getRestTemplate().getInterceptors();
+        if (!interceptors.contains(BEARER_INTERCEPTOR)) {
+            interceptors.add(BEARER_INTERCEPTOR);
+        }
+    }
 
     private ResponseEntity<String> postEmployee(String json) {
         HttpHeaders headers = new HttpHeaders();
@@ -296,6 +372,19 @@ class UserApiApplicationIT {
         ResponseEntity<String> response = getRaw("/employees?" + query);
 
         assertBadRequestOn(response, query.substring(0, query.indexOf('=')));
+    }
+
+    // Spec 002 (decisão do usuário em 30/11/2026, opção A): no Tomcat real, o firewall do Spring Security recusa
+    // parâmetros de matriz com 400 em Problem Details (e não com a página de erro padrão do Boot)
+    @ParameterizedTest
+    @ValueSource(strings = {"/employees;x=y", "/employees;jsessionid=abc"})
+    void matrixParametersReturn400ProblemEndToEnd(String encodedUri) throws Exception {
+        ResponseEntity<String> response = getRaw(encodedUri);
+
+        assertProblem(response, HttpStatus.BAD_REQUEST);
+        assertThat(objectMapper.readTree(response.getBody()).get("title").asText()).isEqualTo(BAD_REQUEST_TITLE);
+        assertThat(response.getBody()).doesNotContain("x=y").doesNotContain("jsessionid").doesNotContain("\"path\"");
+        assertThat(response.getHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
     }
 
     // Design, correção 7: a página de fallback /error nunca mostra stack trace, mensagem ou exceção

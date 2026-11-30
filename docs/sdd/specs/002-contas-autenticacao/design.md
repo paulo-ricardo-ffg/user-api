@@ -50,6 +50,7 @@ Pacote base `com.user.userapi` (abreviado `…`). Novos pacotes e classes princi
 …adapter.in.web.validation      ValidPassword, ValidPasswordValidator
 …adapter.in.web.security        AuthenticatedUserJwtConverter, AuthenticatedUserToken,
                                 ProblemDetailAuthenticationEntryPoint, ProblemDetailAccessDeniedHandler,
+                                ProblemDetailRequestRejectedHandler, ProblemResponses,
                                 PublicAuthRoutesBearerTokenResolver
 …adapter.out.persistence        AccountJpaEntity, SessionJpaEntity, RefreshTokenJpaEntity, repositórios Spring Data,
                                 AccountJpaMapper, SessionJpaMapper, AccountPersistenceAdapter, SessionPersistenceAdapter
@@ -327,6 +328,7 @@ Um único `SecurityFilterChain`:
 - **`ProblemDetailAuthenticationEntryPoint`** (`AuthenticationEntryPoint`): 401, `WWW-Authenticate: Bearer`, corpo `ProblemDetail` serializado com o `ObjectMapper` do Spring, `Content-Type: application/problem+json`. Nunca usa a mensagem da exceção.
 - **`ProblemDetailAccessDeniedHandler`** (`AccessDeniedHandler`): 403 com o texto da troca obrigatória. Nesta spec, a única negação no filtro é a falta de `PASSWORD_OK`; a spec 003 revisa o texto se surgirem outras.
 - **`PublicAuthRoutesBearerTokenResolver`** (`BearerTokenResolver`): delega ao `DefaultBearerTokenResolver`, exceto em `POST /auth/login` e `POST /auth/refresh`, onde devolve `null`. Sem isso, um cliente que mandasse o access token expirado no cabeçalho ao chamar o refresh receberia 401 do filtro antes de chegar à rota pública. Token na query string continua desligado (padrão do `DefaultBearerTokenResolver`; **conferir**).
+- **`ProblemDetailRequestRejectedHandler`** (`RequestRejectedHandler`, bean detectado pelo `WebSecurity`): o `StrictHttpFirewall` padrão continua ligado; a recusa (por exemplo `;`, `%2F` na URI) responde 400 em Problem Details, título "Requisição inválida", texto fixo "A requisição contém caracteres ou trechos não permitidos.", sem `instance` (não ecoa a URI). Decisão do usuário em 30/11/2026; altera a correção 5 da spec 001. `ProblemResponses` é o auxiliar que escreve o `application/problem+json` dos três tratadores.
 
 ### Chave e JWT (`infrastructure.JwtConfiguration`)
 - **Algoritmo:** **RS256** (RSA PKCS#1 v1.5 com SHA-256), chave RSA de **no mínimo 2048 bits**; o README orienta gerar 3072. **Decisão do design:** RSA em vez de EC porque a chave privada PKCS#8 é lida só com a JDK (`KeyFactory.getInstance("RSA")`) e a chave pública é derivada da própria chave privada (`RSAPrivateCrtKey` traz módulo e expoente público), o que dispensa uma segunda variável de ambiente (Dúvida 2: a forma de fornecer a chave pública ficou para o design). 2048 bits é o mínimo aceito pelo NIST até 2030.
@@ -344,10 +346,10 @@ Um único `SecurityFilterChain`:
   - Validador: `DelegatingOAuth2TokenValidator` com `JwtIssuerValidator(issuer)` e `JwtTimestampValidator(Duration.ZERO)` com `setClock(clock)`. **Decisão do design:** tolerância de relógio zero (o padrão do Spring é 60 s), porque emissor e validador são o mesmo processo, e o relógio controlável dos testes precisa valer também na validação (R002-07 CA-03, R002-27 CA-02). **Conferir** construtor e `setClock` do `JwtTimestampValidator` e que o `NimbusJwtDecoder` não aplica uma verificação de tempo própria com o relógio do sistema.
 - **Claims emitidos** (`adapter.out.security.JwtAccessTokenIssuer`, recebe o `JwtEncoder`): cabeçalho `alg=RS256`; `iss` = emissor; `sub` = funcional; `sid` = id da sessão; `iat` = agora; `exp` = `Session.accessTokenExpiry`. Nada de cargo, departamento, tipo ou nome.
 - **Emissor:** `APP_SECURITY_JWT_ISSUER`, padrão `user-api` (não é segredo).
-- **Autoconfiguração do Boot:** com um bean `JwtDecoder` próprio, a autoconfiguração do resource server não cria outro, e a `UserDetailsServiceAutoConfiguration` não cria o usuário em memória que registra "Using generated security password" no log (**conferir**; o `AuthenticationFlowIT` confere que essa frase não aparece, porque seria uma senha no log).
+- **Autoconfiguração do Boot:** com um bean `JwtDecoder` próprio, a autoconfiguração do resource server não cria outro; a `UserDetailsServiceAutoConfiguration` não cria o usuário em memória que registra "Using generated security password" porque o módulo `spring-security-oauth2-resource-server` está no classpath (conferido em 30/11/2026 na documentação do Boot 3.5.16, "Spring Security"; o `AuthenticationFlowIT` confere que essa frase não aparece, porque seria uma senha no log).
 
 ### Cabeçalhos
-- `Cache-Control: no-store` definido explicitamente no login e no refresh. O Spring Security também escreve cabeçalhos de cache em todas as respostas (padrão `no-cache, no-store, max-age=0, must-revalidate`) e não sobrescreve um `Cache-Control` já definido (**conferir**). O teste confere que o valor contém `no-store`.
+- `Cache-Control: no-store` definido explicitamente no login e no refresh. O Spring Security também escreve cabeçalhos de cache em todas as respostas (padrão `no-cache, no-store, max-age=0, must-revalidate`) e a documentação (Spring Security 6.5, "Headers") diz que a aplicação pode sobrescrever o cabeçalho escrito pelo Spring; não afirma o inverso (conferido em 30/11/2026). Como os dois valores contêm `no-store`, o requisito vale em qualquer ordem; o teste confere que o valor contém `no-store`.
 - Nenhum `Set-Cookie` em resposta alguma (R002-05 CA-02, R002-22 CA-04).
 - Sem CORS configurado (ADR 0002).
 

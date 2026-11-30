@@ -42,14 +42,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 /**
  * T18: contrato de {@code GET /employees} (R001-09, R001-10).
  */
 @WebMvcTest(EmployeeController.class)
+@Import(ValidBearerTestConfiguration.class)
 @TestPropertySource(properties = "app.employee.email-domain=itau-unibanco.com.br")
 class EmployeeControllerListTest {
 
@@ -237,16 +240,26 @@ class EmployeeControllerListTest {
             Arguments.of("email", "ana\r\n"));
     }
 
-    // Design, correção 5: o caminho do Link é a rota fixa, nunca a URI bruta (parâmetros de matriz descartados)
+    // Design, correção 5: o caminho do Link é a rota fixa, nunca a URI bruta. Desde a spec 002 (decisão do usuário
+    // em 30/11/2026, opção A), o firewall padrão do Spring Security recusa parâmetros de matriz (";") antes do
+    // controller, com 400 em Problem Details; a URI bruta nunca chega à paginação nem à resposta.
     @Test
     void linkUsesFixedPathEvenWithMatrixParameters() throws Exception {
         listReturns(Collections.nCopies(20,
             activeEmployee("123456789", "Ana Souza", "ana.souza@itau-unibanco.com.br", "Tecnologia", Role.COORD)), 45);
 
-        mockMvc.perform(get("/employees;x=y").param("page", "1").param("size", "20"))
+        ResultActions rejected = mockMvc.perform(get("/employees;x=y").param("page", "1").param("size", "20"));
+
+        expectBadRequest(rejected);
+        rejected.andExpect(header().doesNotExist("Link"))
+            .andExpect(content().string(not(containsString(";x"))))
+            .andExpect(content().string(not(containsString("x=y"))))
+            .andExpect(jsonPath("$.errors").doesNotExist());
+        verifyNoInteractions(listEmployeesUseCase);
+
+        // Sem o parâmetro de matriz, a mesma consulta usa a rota fixa no Link (o comportamento original da correção 5).
+        mockMvc.perform(get("/employees").param("page", "1").param("size", "20"))
             .andExpect(status().isOk())
-            .andExpect(header().string("Link", not(containsString(";x"))))
-            .andExpect(header().string("Link", not(containsString("x=y"))))
             .andExpect(header().string("Link",
                 "</employees?page=0&size=20>; rel=\"first\", "
                     + "</employees?page=0&size=20>; rel=\"prev\", "

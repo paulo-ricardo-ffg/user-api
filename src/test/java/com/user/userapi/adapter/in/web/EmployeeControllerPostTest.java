@@ -42,6 +42,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -51,6 +52,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * T17: contrato de {@code POST /employees} (R001-02 CA-04, R001-03 a R001-08, R001-12).
  */
 @WebMvcTest(EmployeeController.class)
+@Import(ValidBearerTestConfiguration.class)
 @TestPropertySource(properties = "app.employee.email-domain=itau-unibanco.com.br")
 class EmployeeControllerPostTest {
 

@@ -97,12 +97,9 @@ class ArchitectureTest {
         .because("use cases reach security libraries only through output ports (spec 002)");
 
     // Design 002: os componentes de segurança da web não dependem de adaptadores de saída.
-    // allowEmptyShould(true) é TEMPORÁRIO: o pacote adapter.in.web.security só passa a existir na T16 da spec 002;
-    // ao concluir a T16, remover o allowEmptyShould para a regra voltar a ser estrita.
     @ArchTest
     static final ArchRule webSecurityDoesNotDependOnOutboundAdapters = noClasses()
         .that().resideInAPackage(ADAPTER_IN_WEB_SECURITY)
         .should().dependOnClassesThat().resideInAPackage(ADAPTER_OUT)
-        .because("the security filter reaches the database only through application ports (spec 002)")
-        .allowEmptyShould(true);
+        .because("the security filter reaches the database only through application ports (spec 002)");
 }

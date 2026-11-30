@@ -3,6 +3,7 @@ package com.user.userapi.adapter.out.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.user.userapi.UserApiApplication;
+import com.user.userapi.support.TestJwtKeys;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -105,7 +106,9 @@ class MigrationUpgradeIT {
             .web(WebApplicationType.NONE)
             .run("--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRES.getUsername(),
-                "--spring.datasource.password=" + POSTGRES.getPassword())) {
+                "--spring.datasource.password=" + POSTGRES.getPassword(),
+                // Spec 002: a aplicação não sobe sem a chave do JWT; chave gerada em memória (R002-08 CA-02).
+                "--app.security.jwt.private-key=" + TestJwtKeys.privateKeyBase64())) {
             Flyway applicationFlyway = context.getBean(Flyway.class);
             assertThat(applicationFlyway.info().pending()).isEmpty();
             assertThat(applicationFlyway.info().applied()).hasSize(3);

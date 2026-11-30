@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.user.userapi.application.account.ChangePasswordCommand;
 import com.user.userapi.application.account.IssuedTokens;
 import com.user.userapi.application.account.LoginCommand;
+import com.user.userapi.infrastructure.JwtProperties;
+import com.user.userapi.support.TestJwtKeys;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
@@ -37,5 +39,19 @@ class SensitiveToStringTest {
             .contains("***")
             .contains(expiry.toString())
             .contains(sessionEnd.toString());
+    }
+
+    // T15: propriedades de configuração com segredo (chave privada do JWT)
+    @Test
+    void propertiesMaskSecrets() {
+        String privateKey = TestJwtKeys.privateKeyBase64();
+
+        String jwt = new JwtProperties(privateKey, "user-api").toString();
+
+        assertThat(jwt)
+            .doesNotContain(privateKey)
+            .doesNotContain(privateKey.substring(0, 32))
+            .contains("***")
+            .contains("user-api");
     }
 }
