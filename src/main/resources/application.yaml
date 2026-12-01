@@ -16,6 +16,9 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+    parser:
+      # Chave repetida no JSON é recusada (400), sem ambiguidade sobre qual valor vale (R005-07).
+      strict-duplicate-detection: true
 server:
   error:
     # Página de erro de reserva (/error) sem detalhes internos, explicitamente (design, correção 7).

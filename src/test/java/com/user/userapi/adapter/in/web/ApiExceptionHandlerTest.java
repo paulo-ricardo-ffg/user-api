@@ -15,9 +15,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
+import com.user.userapi.application.employee.PageResult;
+import java.util.List;
+import org.springframework.http.HttpHeaders;
 import com.user.userapi.application.employee.EmployeeIdAlreadyExistsException;
 import com.user.userapi.application.employee.EmployeeNotFoundException;
 import com.user.userapi.application.employee.EmployeeOperationForbiddenException;
@@ -210,6 +215,46 @@ class ApiExceptionHandlerTest {
                 .value("Informe ao menos um dos campos: name, email, department ou role."))
             .andExpect(jsonPath("$.errors").doesNotExist());
         verifyNoInteractions(updateEmployeeUseCase);
+    }
+
+    // ---- Spec 005 (T09): 415 e 406 com textos fixos em português (R005-06) ----
+
+    /** Textos escritos a partir do design 005 ("Contratos da API"), não do código. */
+    private static final String UNSUPPORTED_MEDIA_TYPE_TITLE = "Tipo de mídia não suportado";
+    private static final String UNSUPPORTED_MEDIA_TYPE_DETAIL =
+        "O tipo de conteúdo da requisição não é aceito nesta rota.";
+    private static final String NOT_ACCEPTABLE_TITLE = "Formato de resposta indisponível";
+    private static final String NOT_ACCEPTABLE_DETAIL =
+        "Não é possível responder no formato solicitado. Use application/json.";
+
+    // R005-06 CA-01: tipo de conteúdo não aceito -> 415 com título e texto fixos, sem ecoar o tipo enviado
+    @Test
+    void unsupportedMediaTypeUsesFixedPortugueseText() throws Exception {
+        ResultActions result = mockMvc.perform(post("/employees").contentType("application/x-tipo-ficticio")
+            .content(VALID_BODY));
+
+        expectProblem(result, 415);
+        result.andExpect(jsonPath("$.title").value(UNSUPPORTED_MEDIA_TYPE_TITLE))
+            .andExpect(jsonPath("$.detail").value(UNSUPPORTED_MEDIA_TYPE_DETAIL))
+            .andExpect(jsonPath("$.errors").doesNotExist())
+            .andExpect(content().string(not(containsString("x-tipo-ficticio"))))
+            // O Accept preenchido pelo Spring (tipos do servidor) é mantido.
+            .andExpect(header().string(HttpHeaders.ACCEPT, containsString(MediaType.APPLICATION_JSON_VALUE)));
+        verifyNoInteractions(registerEmployeeUseCase);
+    }
+
+    // R005-06 CA-03: Accept incompatível -> 406 com título e texto fixos, sem ecoar o tipo pedido
+    @Test
+    void notAcceptableUsesFixedPortugueseText() throws Exception {
+        when(listEmployeesUseCase.list(any(), any(), any())).thenReturn(new PageResult<>(List.of(), 0, 0, 20));
+
+        ResultActions result = mockMvc.perform(get("/employees").accept("application/x-formato-ficticio"));
+
+        expectProblem(result, 406);
+        result.andExpect(jsonPath("$.title").value(NOT_ACCEPTABLE_TITLE))
+            .andExpect(jsonPath("$.detail").value(NOT_ACCEPTABLE_DETAIL))
+            .andExpect(jsonPath("$.errors").doesNotExist())
+            .andExpect(content().string(not(containsString("x-formato-ficticio"))));
     }
 
     // R003-12 CA-03, R003-19 CA-03: registro já ativo -> 409 em Problem Details, sem dados de outros registros

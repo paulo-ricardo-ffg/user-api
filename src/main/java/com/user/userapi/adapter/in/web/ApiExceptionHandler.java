@@ -33,6 +33,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.method.ParameterValidationResult;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -69,6 +71,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     static final String METHOD_NOT_ALLOWED_TITLE = "Método não permitido";
     static final String METHOD_NOT_ALLOWED_DETAIL = "O método %s não é aceito nesta rota.";
     static final String METHOD_NOT_ALLOWED_GENERIC_DETAIL = "O método não é aceito nesta rota.";
+    static final String UNSUPPORTED_MEDIA_TYPE_TITLE = "Tipo de mídia não suportado";
+    static final String UNSUPPORTED_MEDIA_TYPE_DETAIL = "O tipo de conteúdo da requisição não é aceito nesta rota.";
+    static final String NOT_ACCEPTABLE_TITLE = "Formato de resposta indisponível";
+    static final String NOT_ACCEPTABLE_DETAIL =
+        "Não é possível responder no formato solicitado. Use application/json.";
     static final String CONFLICT_TITLE = "Conflito";
     static final String EMAIL_IN_USE_DETAIL = "E-mail já cadastrado.";
     static final String CONCURRENT_UPDATE_DETAIL = "O funcionário foi alterado por outra operação. Tente novamente.";
@@ -190,6 +197,36 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             : METHOD_NOT_ALLOWED_GENERIC_DETAIL;
         ProblemDetail problem = problem(HttpStatus.METHOD_NOT_ALLOWED, METHOD_NOT_ALLOWED_TITLE, detail);
         return handleExceptionInternal(ex, problem, headers, HttpStatus.METHOD_NOT_ALLOWED, request);
+    }
+
+    // ---- 415 e 406: tipo de mídia (R005-06) ----
+
+    /**
+     * Corpo com {@code Content-Type} não aceito pela rota (ou ausente): 415 com texto fixo, sem ecoar o tipo enviado
+     * pelo cliente. O texto é genérico porque nem toda rota aceita só {@code application/json}. Os {@code headers}
+     * recebidos trazem o {@code Accept} (e o {@code Accept-Patch}, quando houver) com os tipos aceitos pelo servidor,
+     * preenchidos pelo Spring, e são repassados sem alteração.
+     */
+    @Override
+    protected ResponseEntity<Object> handleHttpMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex,
+                                                                     HttpHeaders headers, HttpStatusCode status,
+                                                                     WebRequest request) {
+        ProblemDetail problem = problem(HttpStatus.UNSUPPORTED_MEDIA_TYPE, UNSUPPORTED_MEDIA_TYPE_TITLE,
+            UNSUPPORTED_MEDIA_TYPE_DETAIL);
+        return handleExceptionInternal(ex, problem, headers, HttpStatus.UNSUPPORTED_MEDIA_TYPE, request);
+    }
+
+    /**
+     * {@code Accept} incompatível com os formatos da rota: 406 com texto fixo, sem ecoar o tipo pedido. O corpo sai
+     * em {@code application/problem+json}, porque o Spring recorre aos tipos de Problem Details quando o corpo é um
+     * {@link ProblemDetail} e o {@code Accept} do cliente não é atendido por nenhum conversor (Dúvida 11 = A).
+     */
+    @Override
+    protected ResponseEntity<Object> handleHttpMediaTypeNotAcceptable(HttpMediaTypeNotAcceptableException ex,
+                                                                      HttpHeaders headers, HttpStatusCode status,
+                                                                      WebRequest request) {
+        ProblemDetail problem = problem(HttpStatus.NOT_ACCEPTABLE, NOT_ACCEPTABLE_TITLE, NOT_ACCEPTABLE_DETAIL);
+        return handleExceptionInternal(ex, problem, headers, HttpStatus.NOT_ACCEPTABLE, request);
     }
 
     /** Todo outro 400 gerado pelo Spring MVC também recebe o título comum. */

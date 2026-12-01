@@ -15,6 +15,9 @@ import com.user.userapi.domain.account.SessionId;
 import com.user.userapi.domain.employee.EmployeeId;
 import com.user.userapi.support.TestJwtKeys;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -460,6 +463,82 @@ class UserApiApplicationIT {
         assertThat(objectMapper.readTree(response.getBody()).get("title").asText()).isEqualTo(BAD_REQUEST_TITLE);
         assertThat(response.getBody()).doesNotContain("x=y").doesNotContain("jsessionid").doesNotContain("\"path\"");
         assertThat(response.getHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
+    }
+
+    // ---- Spec 005 (T11): 415, chave JSON duplicada e %00 no caminho com o servidor real ----
+
+    // R005-06 CA-01: POST /employees com text/plain -> 415 em Problem Details, textos fixos, sem ecoar o tipo
+    // enviado; nada é gravado
+    @Test
+    void unsupportedMediaTypeReturns415ProblemEndToEnd() throws Exception {
+        String email = "midia.texto.e2e@itau-unibanco.com.br";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.TEXT_PLAIN);
+
+        ResponseEntity<String> response = rest.postForEntity("/employees", new HttpEntity<>("""
+            {"name": "Midia Texto", "email": "%s", "department": "Tecnologia", "role": "COORD"}
+            """.formatted(email), headers), String.class);
+
+        assertProblem(response, HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        JsonNode body = objectMapper.readTree(response.getBody());
+        assertThat(body.get("title").asText()).isEqualTo("Tipo de mídia não suportado");
+        assertThat(body.get("detail").asText()).isEqualTo("O tipo de conteúdo da requisição não é aceito nesta rota.");
+        assertThat(response.getBody()).doesNotContain("text/plain");
+        assertThat(listedIds("/employees?email=" + email)).isEmpty();
+    }
+
+    // R005-07 CA-01: email duas vezes no JSON -> 400 de corpo ilegível pela configuração real do application.yaml;
+    // nenhum funcionário é criado com nenhum dos dois e-mails
+    @Test
+    void duplicateKeyReturns400AndCreatesNothingEndToEnd() throws Exception {
+        String first = "chave.duplicada.um.e2e@itau-unibanco.com.br";
+        String second = "chave.duplicada.dois.e2e@itau-unibanco.com.br";
+
+        ResponseEntity<String> response = postEmployee("""
+            {"name": "Chave Duplicada", "email": "%s", "department": "Tecnologia", "role": "COORD", "email": "%s"}
+            """.formatted(first, second));
+
+        assertProblem(response, HttpStatus.BAD_REQUEST);
+        JsonNode body = objectMapper.readTree(response.getBody());
+        assertThat(body.get("title").asText()).isEqualTo(BAD_REQUEST_TITLE);
+        assertThat(body.get("detail").asText())
+            .isEqualTo("O corpo da requisição está ausente ou não é um JSON válido.");
+        assertThat(response.getBody()).doesNotContain("Duplicate").doesNotContain(first).doesNotContain(second);
+        assertThat(listedIds("/employees?email=" + first)).isEmpty();
+        assertThat(listedIds("/employees?email=" + second)).isEmpty();
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM employees WHERE email IN (?, ?)", Integer.class, first, second)).isZero();
+    }
+
+    // R005-08 CA-01 (Dúvida 6 = A): GET /employees/%00 no Tomcat real -> 4xx sem versão do servidor nem stack
+    // trace. Usa o HttpClient do JDK, que envia o %00 sem recodificar (URI.create mantém a forma codificada).
+    @Test
+    void encodedNulInPathDoesNotRevealServerInternals() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(rest.getRootUri() + "/employees/%00"))
+            .header(HttpHeaders.AUTHORIZATION, bearer)
+            .GET()
+            .build();
+
+        HttpResponse<String> response;
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+
+        assertThat(response.statusCode()).as("status (body: %s)", response.body()).isBetween(400, 499);
+        assertThat(response.body())
+            .doesNotContain("Apache Tomcat/")
+            .doesNotContain("Exception")
+            .doesNotContain("at com.")
+            .doesNotContain("at org.")
+            .doesNotContain("at java.");
+        assertThat(response.headers().firstValue("Server")).satisfiesAnyOf(
+            server -> assertThat(server).isEmpty(),
+            server -> assertThat(server.orElseThrow()).doesNotContain("Tomcat/"));
+        assertThat(response.headers().map().values()).allSatisfy(values ->
+            assertThat(values).allSatisfy(value -> assertThat(value).doesNotContain("Apache Tomcat/")));
+        // Resposta observada registrada no relatório do teste, para a verification (T12).
+        System.out.printf("R005-08 %%00: status=%d, Content-Type=%s, body=%s%n", response.statusCode(),
+            response.headers().firstValue("Content-Type").orElse("(ausente)"), response.body());
     }
 
     // Design, correção 7: a página de fallback /error nunca mostra stack trace, mensagem ou exceção
