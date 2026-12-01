@@ -1,0 +1,9 @@
+# Exclusões próprias de admin-server/Dockerfile (contexto: raiz do repositório).
+# Este arquivo tem precedência sobre o .dockerignore da raiz para este Dockerfile:
+# https://docs.docker.com/build/concepts/context/#filename-and-location
+# Lista de permissão: ignora tudo e libera só o wrapper e o projeto do Admin.
+*
+!mvnw
+!.mvn/
+!admin-server/pom.xml
+!admin-server/src/

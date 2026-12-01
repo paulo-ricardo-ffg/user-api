@@ -10,7 +10,28 @@
 - Branch `feat/fase-3-seguranca`, último commit **`4629002`** (E1–E3, gravado em 01/12/2026, ainda sem push). O `86ca021` teve push para a `ci-test`, com CI verde (run `46662881514`).
 - **E1–E3 concluídos:** `clean verify` do orquestrador com código 0, Surefire 1228 e Failsafe 421. Gravados em `4629002`. O item 1 abaixo é histórico.
 - A verification da 003 já tem a 2ª revisão e o E1, com evidência fraca registrada.
-- **Próximo passo:** commit `docs` (item 2 abaixo + tasks da 006 + verification da 003). Depois, push (o usuário roda) e integração do lote 1 da 006 quando o `java-developer` voltar.
+- **Commit `docs` gravado em `a70017e`** (01/12/2026), com o item 2 abaixo, as tasks da 006 e a verification da 003.
+- **Push de `a70017e` para a `ci-test` feito pelo usuário** (01/12/2026). O CI run `46712584050` estava em andamento: conferir o resultado com `gh run view 46712584050`.
+- **006 lote 1 concluído pelo `java-developer`** na worktree:
+  - `clean verify` lá: código 0, Surefire 1239, Failsafe 441; cobertura domain 97,61%, application 99,53% e total 98,26%;
+  - `POST /actuator/shutdown` → 404;
+  - `build-info.properties` presente no JAR;
+  - diff da `SecurityConfiguration` vazio.
+- **Fontes conferidas pelo agente, para a verification da 006:**
+  - metadados de `spring-boot-actuator(-autoconfigure)-3.5.16`: `management.endpoints.access.default`, `*.access`, `health.show-details/show-components/roles`, `info.env.enabled`;
+  - `javap Access` dá `NONE`, `READ_ONLY` e `UNRESTRICTED`;
+  - `javap BasicAuthenticationFilter(AuthenticationManager)` no Security 6.5.11;
+  - `springdoc.show-actuator`, padrão `false` (2.8.17).
+- **Integrado na pasta principal** (12 arquivos copiados, sem conflito). O `clean verify` do orquestrador foi lançado (log em `%TEMP%\verify-006-lote1.log`).
+- **Lote 1 da 006 gravado em `50c571a`** (01/12/2026). `clean verify` do orquestrador: código 0, Surefire 1242, Failsafe 442. Ainda sem push.
+- **T09 concluída pelo orquestrador**: conferências nos JARs registradas no fim do design da 006 (commons 4.3.3, padrões do SBA, `starter-web` obrigatório). Design e tasks ainda sem commit.
+- **006 lote 2: T10–T13 concluídas pelo `java-developer`**, ainda sem commit.
+  - Verify do Admin rodado pelo orquestrador: código 0, 28 testes. Verify da raiz (agente): 1242/442 inalterados.
+  - Desvio aceito e registrado no design: `TechnicalCredentialCheck`, porque o marcador sem padrão não derrubava a subida.
+- **CI do `a70017e` verde** (run `46712584050`).
+- **T14 concluída pelo `devops-docs`:** `docker build` com código 0, contexto de 51,56 kB, `id -u` = 999 (conferido pelo orquestrador). Imagem `user-api-admin:local`. O `Dockerfile` e o `.dockerignore` da raiz ficaram sem diff.
+- **Commit do lote 2 (T09–T14) proposto ao usuário.** Depois vem o lote 3 (T15–T19: Compose, fumaça, execução real, CI, README).
+- **Actuator dentro do Admin: o usuário escolheu A** (manter, atrás do login) em 01/12/2026. Registrado no design.
 - No GitHub, `paulo-ricardo-ffg/user-api` é **privado**; a `main` (`221f0c0`, fim da Fase 2) está lá e é a branch padrão.
 - Specs 001–004 implementadas; 005 sem a T15 (falha demonstrada) e sem a T16 (PR).
 

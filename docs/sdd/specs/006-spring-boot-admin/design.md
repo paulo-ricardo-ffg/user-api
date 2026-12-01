@@ -588,4 +588,46 @@ Cobertura: as classes novas da API (`ActuatorSecurityConfiguration`, `ActuatorSe
 - **Spring Boot Admin:** a linha 3.5.x tem as versões 3.5.0 a **3.5.11** (https://repo1.maven.org/maven2/de/codecentric/spring-boot-admin-starter-server/maven-metadata.xml). A última versão geral é a 4.1.5, que é de outra linha e não se aplica ao Boot 3.5. Usar **3.5.11**.
 - **Spring Cloud:** a tabela de compatibilidade em https://spring.io/projects/spring-cloud indica "2025.0.x aka Northfields | 3.5.x". A página marca essa linha como fora de suporte (EOL), mas ela continua compatível. A última versão da linha 2025.0 é a **2025.0.3** (https://repo1.maven.org/maven2/org/springframework/cloud/spring-cloud-dependencies/maven-metadata.xml). A **D1 fica confirmada (A)**. O EOL vai para as limitações do README.
 - **Credenciais por instância no SBA 3.5:** `spring.boot.admin.instance-auth.enabled` e `spring.boot.admin.instance-auth.service-map.<serviço>.user-name` / `.user-password`, conforme https://docs.spring-boot-admin.com/3.5.0/docs/server/server-properties e https://docs.spring-boot-admin.com/3.5.0/docs/server/security. Credenciais nos metadados têm precedência sobre o `instance-auth`.
-- **Ainda a conferir na T09, no JAR do `spring-cloud-commons` 2025.0.3:** as propriedades `spring.cloud.discovery.client.simple.instances.*` não aparecem nas páginas do SBA.
+- **T09 concluída em 01/12/2026.** Os artefatos foram baixados com `.\mvnw.cmd dependency:get` para o `~\.m2` e conferidos em `META-INF/spring-configuration-metadata.json`, nas listas de autoconfiguração e com `javap`:
+  - **`spring-cloud-dependencies` 2025.0.3:** traz o `spring-cloud-commons` **4.3.3**.
+  - **`spring-cloud-commons` 4.3.3:**
+    - `SimpleDiscoveryProperties#instances` é `Map<String, List<DefaultServiceInstance>>`, com a propriedade `spring.cloud.discovery.client.simple.instances` no metadado. A forma `instances.user-api[0].uri` do design vale.
+    - `SimpleDiscoveryClientAutoConfiguration` está no `AutoConfiguration.imports` do próprio commons, e também o `CompatibilityVerifierAutoConfiguration`, que fica ligado.
+    - A suficiência do commons sem o `spring-cloud-context` é provada por `AdminServerApplicationTest#contextLoads` e `AdminDiscoveryTest`. Se faltar classe, acrescentar `spring-cloud-starter` (decisão interna, registrar).
+  - **`spring-boot-admin-server` 3.5.11:**
+    - `instance-auth.enabled`, `default-user-name`, `default-password` e `service-map` existem no metadado.
+    - `metadata-keys-to-sanitize` tem como padrão `.*password$`, `.*secret$`, `.*key$`, `.*token$` e outros.
+    - `InstanceProxyProperties#ignoredHeaders` tem como padrão `Cookie`, `Set-Cookie` e `Authorization` (`javap -c`).
+    - O pom declara `spring-boot-starter-webflux` como compile e `spring-boot-starter-web` como **optional**. Por isso o `starter-web` explícito no Admin é **necessário** para o modo servlet, e não só por clareza.
+  - **`spring-boot-admin-server-cloud` 3.5.11** (vem pelo `starter-server`):
+    - `AdminServerDiscoveryAutoConfiguration` está no `AutoConfiguration.imports`, condicionada a `DiscoveryClient` e a `spring.boot.admin.discovery.enabled`.
+    - `DefaultServiceInstanceConverter` usa `/actuator` como caminho padrão e `health` como endpoint de saúde (constantes no `javap -c`). Não é preciso metadado `management.context-path`.
+  - **Ficam para os testes e a execução:**
+    - exemplo de segurança do servidor;
+    - texto do erro de login;
+    - caminhos `/instances` e `/applications`;
+    - condição do `UserDetailsServiceAutoConfiguration`;
+    - `same-site`;
+    - `<Dockerfile>.dockerignore`;
+    - cache do `setup-java`.
+
+    São comportamentos provados pelos testes das T11–T13, pela T14 e pela T17. A conferência na documentação fica com o agente de cada tarefa, que registra a fonte.
+
+## Ajustes da implementação (lote 2, 01/12/2026)
+- **Credencial técnica ausente.**
+  - O que acontecia: o marcador sem padrão `${APP_SECURITY_ACTUATOR_USERNAME}` **não** derruba a subida. O `Binder` do Boot ignora marcadores não resolvidos ao preencher `AdminServerProperties`, e o texto literal `${...}` seria enviado como usuário e senha. O teste `AdminStartupTest#failsWithoutTechnicalCredentialNamingTheVariable` falhou e mostrou isso.
+  - Correção aceita pelo orquestrador, porque restaura o comportamento previsto: a classe nova `com.user.adminserver.TechnicalCredentialCheck` (`@Configuration`) lê as duas chaves de `instance-auth.service-map.user-api.*` com `Environment#getRequiredProperty`.
+  - Resultado: a subida falha com "Could not resolve placeholder '<VARIÁVEL>'", só com o nome. O YAML não muda, e valor vazio continua aceito.
+- **Fontes conferidas pelo agente** (JARs 3.5.11):
+  - `BasicAuthHttpHeaderProvider`: os metadados `user.name` têm precedência sobre o `service-map`, e `instance-auth.enabled` vem `true` por padrão;
+  - caminhos `/instances` e `/applications`, em `InstancesController` e `ApplicationsController`;
+  - `login.html` com `?error` mostra a mensagem genérica `login.error.invalid_username_or_password`;
+  - a condição do `UserDetailsServiceAutoConfiguration` no Boot 3.5.16;
+  - o verificador do Spring Cloud ficou ligado e aceitou o Boot 3.5.16;
+  - o `spring-cloud-commons` basta, sem o `spring-cloud-starter`.
+- **`PasswordEncoder`:** é um bean no Admin, porque lá ele é o único mecanismo de autenticação.
+- **Mockito:** o pom do Admin repete o agente explícito do Mockito da API.
+- **Actuator dentro do Admin:** o SBA traz o Actuator, que expõe só o `/actuator/health` do próprio Admin. Ele fica atrás do login do painel (`anyRequest().authenticated()`). **Decisão do usuário em 01/12/2026 (opção A):** manter, sem configuração extra. Isso substitui a frase "não há Actuator no Admin" da seção de CSRF.
+- **Aviso `Cannot find template location: classpath:/templates/` (Thymeleaf do SBA):** inofensivo, mantido.
+- **Log do `StatusUpdater`:** com a instância fora do ar, ele registra em INFO a instância com URL e metadados, sem cabeçalhos nem credencial (provado por `AdminStartupTest`).
+- **Efeito do `SameSite=Strict` no cookie real:** fica para a T17, porque o MockMvc não aplica o atributo do Tomcat.
