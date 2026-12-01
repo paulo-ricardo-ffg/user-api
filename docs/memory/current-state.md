@@ -5,8 +5,71 @@
 - **Atualizado em:** 01/12/2026
 - **Fase:** 3 — segurança, na branch local `feat/fase-3-seguranca` (merge na `main` só ao fim da fase, com aprovação)
 
-## Retomada rápida (para uma sessão nova; atualizado em 01/12/2026)
-- **Último commit:** `56ca534` (CI, JaCoCo e checksum; lote 1 da 005). `verify`: código 0, Surefire 1130, Failsafe 139, metas do JaCoCo atendidas.
+## >>> RETOMADA (leia primeiro; atualizado em 01/12/2026, à tarde) <<<
+**Situação:**
+- Branch `feat/fase-3-seguranca`, último commit **`4629002`** (E1–E3, gravado em 01/12/2026, ainda sem push). O `86ca021` teve push para a `ci-test`, com CI verde (run `46662881514`).
+- **E1–E3 concluídos:** `clean verify` do orquestrador com código 0, Surefire 1228 e Failsafe 421. Gravados em `4629002`. O item 1 abaixo é histórico.
+- A verification da 003 já tem a 2ª revisão e o E1, com evidência fraca registrada.
+- **Próximo passo:** commit `docs` (item 2 abaixo + tasks da 006 + verification da 003). Depois, push (o usuário roda) e integração do lote 1 da 006 quando o `java-developer` voltar.
+- No GitHub, `paulo-ricardo-ffg/user-api` é **privado**; a `main` (`221f0c0`, fim da Fase 2) está lá e é a branch padrão.
+- Specs 001–004 implementadas; 005 sem a T15 (falha demonstrada) e sem a T16 (PR).
+
+**Na pasta principal, sem commit** (conferir com `git status`):
+1. **Correções E1–E3 da 2ª revisão** (aprovadas pelo usuário):
+   - `ReactivateEmployeeService` com `findByIdForUpdate`;
+   - `docker-compose.demo.yml` com `!override` em `127.0.0.1`;
+   - log com pilha e constantes públicas do 500 no entry point;
+   - Javadoc; regra do ArchUnit `demoAccountFactoryOnlyUsedByDemoSeed`;
+   - frase no README.
+
+   O E3.4 não foi aplicado (decisão: manter). O agente obteve Surefire 1228 e Failsafe 421. **Próximo passo: rodar o `.\mvnw.cmd -B -q clean verify` do orquestrador e, se der código 0, propor o commit `fix(review): ...`** com esses arquivos e com `docs/sdd/specs/003-autorizacao-operacoes/design.md` (nota do E1).
+2. **Documentação para um commit `docs`:**
+   - as 4 `verification.md` (002, 003, 004 e 005 parcial);
+   - `docs/sdd/specs/006-spring-boot-admin/{requirements,design,tasks}.md`, aprovados;
+   - `docs/adr/0004-*.md`, aceito;
+   - `docs/sdd/specs/005-qualidade-ci/tasks.md` (T07/T08);
+   - esta memória.
+
+   Acrescentar à verification da 003: E1, um IT de regressão que não falhou antes da correção.
+
+**Worktree pendente:** `.claude/worktrees/agent-a9579063c3c048e3f` (base `86ca021`) tem o **lote 1 da 006 (Actuator, T01–T08)**. Às 15h06 de 01/12 havia 12 arquivos: pom, yaml, `ActuatorSecurityConfiguration`, `ActuatorSecurityProperties`, `ActuatorAuthenticationEntryPoint` e 5 testes. O agente foi **retomado às 15h06**, já sabendo da linha 156. O `verify` do E1–E3 foi relançado na pasta principal. **A sessão foi encerrada pelo usuário logo depois.** Numa sessão nova:
+1. Rodar de novo o `clean verify` da pasta principal (E1–E3).
+2. Conferir o `git -C .claude/worktrees/agent-a9579063c3c048e3f status`.
+3. Delegar a um `java-developer` novo a conclusão do lote 1 da 006 **nessa worktree**: trabalhar no diretório dela, revisar o que existe contra o `tasks.md` da 006 (T01–T08) e a linha 156 do design, e rodar o `verify` lá. Depois, integrar copiando os arquivos para a pasta principal.
+- Numa sessão nova: `git -C .claude/worktrees/agent-a9579063c3c048e3f status`, ler o que existe e delegar ao `java-developer` para terminar o lote **nessa mesma worktree**, depois integrar copiando os arquivos.
+- Avisar o agente que a linha 156 do design da 006 mudou: o log do 500 do Actuator registra a pilha e usa as constantes públicas do `ApiExceptionHandler`.
+
+**Sessão nova de 01/12/2026 (noite):**
+- `clean verify` do E1–E3 relançado na pasta principal (log em `%TEMP%\verify-e1e3.log`).
+- Worktree conferida: 12 arquivos, como descrito acima.
+- `java-developer` novo delegado para concluir T01–T08 na worktree. Primeiro ele copia, sem editar, os 3 arquivos do E3 (`ApiExceptionHandler`, `ProblemDetailAuthenticationEntryPoint` e o teste deste).
+- `tasks.md` da 006, T03: texto alinhado ao design (log com a pilha, constantes públicas). O teste passou a se chamar `#logHasCauseWithStackAndUriWithoutCredential`.
+- Esse ajuste do `tasks.md` vai no commit `docs`.
+
+**Fila depois disso:**
+1. 006 lote 2 (`admin-server`; a T09 confere `spring.cloud.discovery.client.simple.instances.*` no JAR `spring-cloud-commons` 2025.0.3).
+2. 006 lote 3 (Compose, CI, README, execução real).
+3. 006 lote 4 (verification e revisões).
+4. 005 T15 (falha demonstrada na `ci-test`: commit + revert, cada um com aprovação).
+5. `AI_USAGE.md`.
+6. Fim de fase (aprovação).
+7. 005 T16 (PR de `feat/fase-3-seguranca` para a `main`).
+8. Merge.
+9. Repositório público (aprovação).
+
+**Regras práticas desta sessão:**
+- **Push:** o usuário roda numa janela própria do PowerShell, porque a chave SSH tem passphrase.
+- **Commit:** o usuário roda `!git commit -F .review/commit-msg.txt`, com primeira linha de no máximo 120 bytes.
+- **Alterações no remoto (`gh repo edit` etc.):** o usuário roda com `! "/c/Program Files/GitHub CLI/gh.exe" ...`.
+- **Ferramentas:**
+  - o `gh` fica em `C:\Program Files\GitHub CLI\gh.exe`;
+  - o Docker exige o PATH `C:\Users\Administrator\AppData\Local\Programs\DockerDesktop\resources\bin`;
+  - o hook `block-destructive` dá falso positivo com alguns comandos encadeados: separe-os.
+- **Limite de uso:** a memória é atualizada a cada passo. O usuário pode trocar de sessão a qualquer momento.
+
+---
+## Histórico detalhado da sessão de 01/12/2026
+- **Último commit (registro antigo):** `56ca534` (CI, JaCoCo e checksum; lote 1 da 005). `verify`: código 0, Surefire 1130, Failsafe 139, metas do JaCoCo atendidas.
 - **1º push feito em 01/12/2026** (`56ca534` → `ci-test`), pelo usuário numa janela própria do PowerShell. A chave SSH tem passphrase, e o `!` do Claude Code não consegue pedi-la (dá "Permission denied"). **Todo push é rodado pelo usuário fora do Claude Code.** CI run `46625602369` (005 T08) **falhou só no `docker build`**. O `verify` passou no CI, e o wrapper validou o SHA-256 no runner. Causa: a imagem `eclipse-temurin` não tem `unzip`, então o `mvnw` baixa o `.tar.gz`, cujo hash difere do `.zip`. A correção (instalar `unzip` só no estágio de build do `Dockerfile`) já foi feita pelo `devops-docs` durante a fumaça da 003 e ainda não está commitada; ela entra no commit do lote 4 da 003. Depois disso, um novo push (pelo usuário) deve deixar o CI verde.
 - **Em andamento (subagentes, sessão de 01/12/2026; numa sessão nova, conferir o `git status` e a worktree antes de redelegar):**
   - `test-engineer`: 003 T19–T21 **CONCLUÍDAS** (`AuthorizationMatrixIT` 220, `ListingScopeIT` 7, `EmployeeOperationsIT` 14; apoio em `support/EmployeeHttp`, `PermissionScenario` e `AuthFixtures` ampliado). Nenhum defeito no código principal. Decisão do orquestrador: os 404 de "não visível" e "inexistente" diferem só no `instance` (é o caminho pedido pelo cliente), o que é aceito pelo R003-19 CA-02; registrar na verification.
@@ -51,6 +114,33 @@
     - README com seções novas (Auditoria, Perfil demo, Integração contínua) e limitações atualizadas.
     - O `AI_USAGE.md` fica com o orquestrador.
     - Dúvidas respondidas pelo orquestrador: a limitação "reativação/redefinição sem conta → 500" continua valendo (A1 não muda isso); o texto da enumeração de e-mail está correto (unicidade global, conforme a revisão de segurança S3).
+- **`86ca021` (docs: README, `docker-compose.demo.yml`) gravado em 01/12/2026.** Push de `cd6fdbf` + `86ca021` feito (CI run `46662881514`).
+- **Delegados depois do `86ca021`:**
+  - `spec-analyst`: requirements da spec 006 (Spring Boot Admin) **escrito** em rascunho (12 requisitos, 53 critérios, 11 dúvidas com recomendação). **Requirements aprovados pelo usuário em 01/12/2026**: recomendação em todas, com a 1B mantida sem troca automática para A (se o Spring Cloud não for compatível, parar e perguntar). Design e tasks delegados ao `ddd-architect`. Recomendações: 1B (registro estático, API sem dependência nova; volta para A se o Spring Cloud não for compatível), 2A, 3A, 4A, 5A, 6A, 7A, 8A, 9A, 10A, 11A.
+  - `test-engineer`: as **4 verifications foram escritas** (002, 003, 004 e 005 parcial), ainda sem commit.
+    - `clean verify` em `86ca021`: Surefire 1225, Failsafe 420, cobertura domain 97,61%, application 99,53% e total 98,21%. Migrations V1–V5 inalteradas.
+    - Nomes divergentes entre design e código ficaram listados nas verifications.
+    - Evidência fraca: R005-04 CA-02 e R005-09 CA-03 (a saída não foi guardada).
+- **CI verde em `86ca021`** (run `46662881514`, 7m02s). A 005 T07/T08 foi marcada como concluída.
+- **Revisões do delta `3f3843a..86ca021` concluídas: nenhum bloqueante.**
+  - As duas revisões acharam o mesmo problema: a reativação trava conta → funcionário e a redefinição (A1) trava funcionário → conta, o que permite um deadlock raro e um 500. Proposta: a reativação também usa `findByIdForUpdate` primeiro (muda o design da 003).
+  - Outros achados de segurança:
+    - S1: o Compose do demo publica a porta em todas as interfaces com credenciais públicas. Proposta: `!override` para `127.0.0.1` (Compose local v5.7.1).
+    - S3: o entry point não registra a pilha da causa.
+    - S4: falta uma regra do ArchUnit restringindo `newDemoAccount` a `application.demo`.
+  - Achados de código: constantes do 500 duplicadas; Javadoc "FOR UPDATE" impreciso; `catch` inalcançável no conversor; `Employee` descartável na validação do demo (registrar).
+- **Spec 006, design e tasks escritos** (T01–T20 em 4 lotes; ADR 0004 "Proposto").
+  - Versões conferidas pelo orquestrador (anexadas ao design): SBA **3.5.11**; Spring Cloud **2025.0.3** compatível com o Boot 3.5.x (EOL); propriedades `instance-auth.service-map` do SBA conferidas. A D1 está confirmada.
+  - **Plano aprovado pelo usuário em 01/12/2026 ("sim para tudo")**: D2, D3 e D4 = A; ADR 0004 "Aceito".
+  - Também aprovados: E1, E2 e E3, além de enviar a `main` e torná-la a branch padrão no GitHub. O design da 003 foi atualizado para o E1 (reativação trava o funcionário primeiro).
+  - **E1–E3 concluídos na branch principal, sem commit.**
+    - O agente rodou `clean verify`: código 0, Surefire 1228, Failsafe 421. O orquestrador ainda precisa rodar o próprio `verify`.
+    - O IT do E1 não falhou antes da correção (o READ COMMITTED evitou o deadlock no teste); ficou só como regressão.
+    - **O E3.4 não foi aplicado**: o `catch` é coberto por `#authenticationExceptionFromUseCaseIsNotWrapped`. O usuário respondeu "perfeito" à recomendação A: **manter**.
+    - A linha 156 do design da 006 foi alinhada ao E3.1 (log com a pilha). Isso vale também para o agente do Actuator quando ele for retomado.
+  - **006 lote 1 (Actuator)**: o agente parou pelo limite de uso (reset às 15h, America/Sao_Paulo) na worktree `.claude/worktrees/agent-a9579063c3c048e3f`, quando esperava o `verify`. Retomar com SendMessage depois do reset; numa sessão nova, conferir o `git -C <worktree> status` e redelegar a partir dele.
+  - **`main` (`221f0c0`) no GitHub e definida como branch padrão em 01/12/2026**, pelo usuário: o hook exige que o próprio usuário altere o remoto. Repositório ainda `PRIVATE`. A `main` ainda não tem o workflow, que chega pelo PR.
+  - Docs ainda sem commit: as 4 verifications, o design e as tasks da 006, o ADR 0004, o design da 003 (E1) e as tasks da 005 (T07/T08).
 - **Fila depois disso:** 003 T25 + 002 T29 (verification e revisões `code-reviewer` + `security-reviewer`, `AI_USAGE.md`) → 004 lote 2 (perfil `demo`) e T19 → 005 lote 2 (T09–T14: 406/415 em português, chave JSON duplicada, `%00`, 2º push, README), T15 (falha demonstrada na `ci-test`), T16 (PR para a `main`), T17 → Fase 5 (Spring Boot Admin, falta a spec) → fim de fase, merge e repositório público (cada passo com aprovação).
 - **Tarefa atual:** spec `002` (contas e autenticação). T01–T27 concluídas em 30/11/2026 (falta só a T29, que roda junto com o fim da 003 ou antes do merge). `b6462c8` (T22–T23). Commits: `719a179` (T01–T04, domínio + ArchUnit), `f274914` (T05–T07, portas, `LoginService`, `RefreshSessionService`) `425ec5a` (T08–T10: `LogoutService`, `LoadAuthenticatedUserService`, `ChangePasswordService`, `CreateFirstAdminService` + ajuste da spec). `06577f6` (T12–T13: migration V2, adaptadores de conta e sessão). `865e3c0` (T14: ITs de persistência + V3 que corrige `ck_accounts_employee_link`). `825416b` (T11: cadastro cria conta, exclusão revoga sessões, `SpringTransactionRunner`). `70f24e0` (T15–T16: Spring Security, JWT RS256, BCrypt, cadeia de filtros, `ProblemDetailRequestRejectedHandler`). `9f16a02` (T17–T18: `AuthController`, DTOs, `@ValidPassword`, handlers, serviços de conta, `FirstAdminInitializer`).
   - T19–T21 concluídas (`AuthenticationFlowIT` 19, `PasswordAndLockoutIT` 14, `RefreshConcurrencyIT` 5; apoio em `support/`: `AuthFixtures` (contas por SQL, BCrypt custo 4), `AuthHttp`, `MutableClockTestConfiguration`, `TestSecurityProperties`, reaproveitáveis na T22–T23). Nenhum defeito no código principal. Gravadas em `8f558d3`.
