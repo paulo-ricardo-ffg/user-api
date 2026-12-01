@@ -214,6 +214,20 @@ class OpenApiDocumentIT {
             .noneMatch(schema -> schema.toLowerCase(java.util.Locale.ROOT).contains("audit"));
     }
 
+    /**
+     * T08 (spec 006), R006-04 CA-05: o documento não tem caminhos {@code /actuator} (o springdoc só os documenta com
+     * {@code springdoc.show-actuator=true}, que não é configurado).
+     */
+    @Test
+    void documentsNoActuatorPath() throws Exception {
+        JsonNode doc = apiDocs();
+
+        List<String> paths = fieldNames(doc.path("paths"));
+        assertThat(paths).isNotEmpty().contains("/employees");
+        assertThat(paths).noneMatch(path -> path.toLowerCase(java.util.Locale.ROOT).contains("actuator"));
+        assertThat(doc.toString().toLowerCase(java.util.Locale.ROOT)).doesNotContain("/actuator");
+    }
+
     private JsonNode apiDocs() throws Exception {
         ResponseEntity<String> response = rest.getForEntity("/v3/api-docs", String.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);

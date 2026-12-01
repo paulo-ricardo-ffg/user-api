@@ -70,6 +70,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
 		</dependency>
+		<!-- Actuator com health, info e metrics para o Spring Boot Admin (spec 006, R006-01). Versão do BOM do Boot -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
 
 		<!-- Testes: JUnit 5, Mockito, AssertJ, MockMvc (D12) -->
 		<dependency>
@@ -113,6 +118,14 @@
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+				<!-- Gera META-INF/build-info.properties (nome e versão no /actuator/info; spec 006, Dúvida 2 = A) -->
+				<executions>
+					<execution>
+						<goals>
+							<goal>build-info</goal>
+						</goals>
+					</execution>
+				</executions>
 			</plugin>
 			<!-- Expõe o caminho de cada dependência como propriedade groupId:artifactId:type
 			     (fase initialize); usado para carregar o mockito-core como agente (R005-05).

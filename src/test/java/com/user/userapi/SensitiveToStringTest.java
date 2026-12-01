@@ -20,6 +20,7 @@ import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
 import com.user.userapi.domain.employee.EmployeeStatus;
 import com.user.userapi.domain.employee.Role;
+import com.user.userapi.infrastructure.ActuatorSecurityProperties;
 import com.user.userapi.infrastructure.AdminBootstrapProperties;
 import com.user.userapi.infrastructure.DemoProperties;
 import com.user.userapi.infrastructure.JwtProperties;
@@ -147,6 +148,15 @@ class SensitiveToStringTest {
             .toString();
 
         assertThat(properties).doesNotContain(PASSWORD).doesNotContain(OTHER_PASSWORD).contains("***");
+    }
+
+    // Spec 006, T02 (R006-05 CA-04): a credencial técnica do Actuator mascara a senha
+    @Test
+    void actuatorSecurityPropertiesIsMasked() {
+        ActuatorSecurityProperties properties = new ActuatorSecurityProperties("tecnico-ficticio", PASSWORD);
+
+        assertThat(properties.toString()).doesNotContain(PASSWORD).contains("***").contains("tecnico-ficticio");
+        assertThat(properties.credentials().orElseThrow().toString()).doesNotContain(PASSWORD).contains("***");
     }
 
     private static Employee employee() {
