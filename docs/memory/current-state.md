@@ -25,7 +25,7 @@
     - Senhas fictícias `Demo-Pessoas-2026!` e `Demo-Admin-2026!` no `application-demo.yaml`; o README da T17 usa as mesmas.
     - Testes extras a registrar na verification: `SeedDemoDataServiceTest` com 27 execuções; `demoPropertiesAreMasked`, `demoYamlBindsSixPeopleOfTheScenario`, `toCommandCopiesPeopleAndPasswords` e `warnsEvenWhenSeedFails`.
     - O 1166 anterior incluía um relatório velho (`TmpMatrixDiagnosticTest`); a base limpa era 1165.
-  - **`clean verify` do orquestrador com 004 lote 2 e 005 lote 2 integrados: código 0, Surefire 1218, Failsafe 417.** Duas mensagens de commit preparadas (004 primeiro, depois 005). Designs da 002 e da 003 já atualizados com A1/B1, sem commit, para irem junto da correção.
+  - **`clean verify` do orquestrador com 004 lote 2 e 005 lote 2 integrados: código 0, Surefire 1218, Failsafe 417.** **Gravados: `12e81ca` (004 lote 2) e `b612848` (005 T09–T12)**; push para a `ci-test` feito em 01/12/2026. 005 T13 **concluída**: run `46656345703` verde (7m05s), cache do Maven e do wrapper restaurado, Surefire 1218 e Failsafe 417 iguais ao local, log de 7890 linhas sem chave privada, hash BCrypt ou JWT. CI do `3f3843a` verde (run `46653055447`, 12m37s). Designs da 002 e da 003 já atualizados com A1/B1, sem commit, para irem junto da correção.
   - `security-reviewer` e `code-reviewer`: revisão do diff `.review/fase3-main.diff` (`221f0c0..3f3843a`, só `src/main`, Docker, CI e pom).
   - Numa sessão nova, conferir o `git status` e as worktrees em `.claude/worktrees/` antes de redelegar.
 - **CI verde em `cef8f9c`** (run `46628578508`, 4m44s, inclusive a imagem Docker), em 01/12/2026.
@@ -40,6 +40,17 @@
     - B1: o conversor JWT relança uma exceção que não é de autenticação como `AuthenticationServiceException`, e o entry point responde 500 em Problem Details, sem `WWW-Authenticate`.
     - Primeiro atualizar o design da 003 e da 002 (registrar a decisão), depois implementar com teste antes. **Fazer depois do lote 2 da 004**, que também mexe no `EmployeeRepository`.
     - C (Swagger público) e D (sugestões de organização) ficaram sem resposta. O orquestrador segue a recomendação (manter o Swagger e registrar; só registrar as sugestões), salvo objeção do usuário.
+- **Delegados depois do `b612848` (01/12/2026):**
+  - `java-developer`: correções A1 e B1 **CONCLUÍDAS**, com teste antes (7 falhas vistas antes da correção).
+    - Desvio aceito: a `SecurityConfiguration` desliga o relançamento de `AuthenticationServiceException` no `BearerTokenAuthenticationFilter`; registrado no design da 002.
+    - `clean verify` do orquestrador: código 0, Surefire 1225, Failsafe 420.
+    - A1/B1 gravados em `cd6fdbf`. Depois vem o commit `docs` (README, `docker-compose.demo.yml`, tasks e memória; mensagem em `.review/commit-msg-docs.txt`).
+  - `devops-docs`: 004 T16–T18 e 005 T14 **CONCLUÍDAS** (sem commit).
+    - `docker compose config` conferido com e sem a sobreposição.
+    - Roteiro do demo com 8 de 8 passos iguais ao README (`userapi-demo-t18-1`, volume preservado). A imagem incluía as mudanças A1/B1 ainda não commitadas: registrar na verification.
+    - README com seções novas (Auditoria, Perfil demo, Integração contínua) e limitações atualizadas.
+    - O `AI_USAGE.md` fica com o orquestrador.
+    - Dúvidas respondidas pelo orquestrador: a limitação "reativação/redefinição sem conta → 500" continua valendo (A1 não muda isso); o texto da enumeração de e-mail está correto (unicidade global, conforme a revisão de segurança S3).
 - **Fila depois disso:** 003 T25 + 002 T29 (verification e revisões `code-reviewer` + `security-reviewer`, `AI_USAGE.md`) → 004 lote 2 (perfil `demo`) e T19 → 005 lote 2 (T09–T14: 406/415 em português, chave JSON duplicada, `%00`, 2º push, README), T15 (falha demonstrada na `ci-test`), T16 (PR para a `main`), T17 → Fase 5 (Spring Boot Admin, falta a spec) → fim de fase, merge e repositório público (cada passo com aprovação).
 - **Tarefa atual:** spec `002` (contas e autenticação). T01–T27 concluídas em 30/11/2026 (falta só a T29, que roda junto com o fim da 003 ou antes do merge). `b6462c8` (T22–T23). Commits: `719a179` (T01–T04, domínio + ArchUnit), `f274914` (T05–T07, portas, `LoginService`, `RefreshSessionService`) `425ec5a` (T08–T10: `LogoutService`, `LoadAuthenticatedUserService`, `ChangePasswordService`, `CreateFirstAdminService` + ajuste da spec). `06577f6` (T12–T13: migration V2, adaptadores de conta e sessão). `865e3c0` (T14: ITs de persistência + V3 que corrige `ck_accounts_employee_link`). `825416b` (T11: cadastro cria conta, exclusão revoga sessões, `SpringTransactionRunner`). `70f24e0` (T15–T16: Spring Security, JWT RS256, BCrypt, cadeia de filtros, `ProblemDetailRequestRejectedHandler`). `9f16a02` (T17–T18: `AuthController`, DTOs, `@ValidPassword`, handlers, serviços de conta, `FirstAdminInitializer`).
   - T19–T21 concluídas (`AuthenticationFlowIT` 19, `PasswordAndLockoutIT` 14, `RefreshConcurrencyIT` 5; apoio em `support/`: `AuthFixtures` (contas por SQL, BCrypt custo 4), `AuthHttp`, `MutableClockTestConfiguration`, `TestSecurityProperties`, reaproveitáveis na T22–T23). Nenhum defeito no código principal. Gravadas em `8f558d3`.

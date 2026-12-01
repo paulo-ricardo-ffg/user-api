@@ -1,0 +1,9 @@
+# Sobreposição SÓ PARA DEMONSTRAÇÃO (perfil demo, spec 004, R004-07). NÃO use em produção:
+# o perfil cria pessoas fictícias e um ADMIN com senhas PÚBLICAS (as do application-demo.yaml e do README).
+# A carga só acontece em banco sem nenhuma conta e sem nenhum funcionário; senão é ignorada com WARN.
+# Uso (nome de projeto próprio = volume próprio, banco começa vazio):
+#   docker compose -p userapi-demo -f docker-compose.yml -f docker-compose.demo.yml up --build -d
+services:
+  app:
+    environment:
+      SPRING_PROFILES_ACTIVE: demo

@@ -2,7 +2,7 @@
 
 API REST interna de um banco **fictício** para cadastrar, consultar, alterar, desativar e reativar colaboradores (funcionários), com autenticação e permissões por cargo e departamento. Solução de desafio técnico, feita com DDD, arquitetura hexagonal e desenvolvimento guiado por especificação (SDD).
 
-- **Versão atual:** Fase 3 em andamento: specs `docs/sdd/specs/001-cadastro-funcionarios/` (cadastro), `docs/sdd/specs/002-contas-autenticacao/` (contas e autenticação) e `docs/sdd/specs/003-autorizacao-operacoes/` (autorização e operações).
+- **Versão atual:** Fases 3 e 4 em andamento: specs `docs/sdd/specs/001-cadastro-funcionarios/` (cadastro), `docs/sdd/specs/002-contas-autenticacao/` (contas e autenticação), `docs/sdd/specs/003-autorizacao-operacoes/` (autorização e operações), `docs/sdd/specs/004-auditoria-demo/` (auditoria e perfil `demo`) e `docs/sdd/specs/005-qualidade-ci/` (qualidade e integração contínua).
 - **Atualizado em:** 01/12/2026.
 - Todos os nomes, e-mails e senhas deste documento são **fictícios**.
 
@@ -21,15 +21,18 @@ API REST interna de um banco **fictício** para cadastrar, consultar, alterar, d
 7. [Autenticação](#autenticação)
 8. [Permissões por cargo](#permissões-por-cargo)
 9. [Senha temporária e primeiro acesso](#senha-temporária-e-primeiro-acesso)
-10. [Testes e cobertura](#testes-e-cobertura)
-11. [Teste de fumaça](#teste-de-fumaça)
-12. [Swagger UI e OpenAPI](#swagger-ui-e-openapi)
-13. [Exemplos de chamada](#exemplos-de-chamada)
-14. [Diferenças em relação ao enunciado](#diferenças-em-relação-ao-enunciado)
-15. [Arquitetura](#arquitetura)
-16. [Decisões registradas](#decisões-registradas)
-17. [Limitações conhecidas](#limitações-conhecidas)
-18. [Uso de IA](#uso-de-ia)
+10. [Auditoria](#auditoria)
+11. [Perfil demo (somente demonstração)](#perfil-demo-somente-demonstração)
+12. [Testes e cobertura](#testes-e-cobertura)
+13. [Integração contínua](#integração-contínua)
+14. [Teste de fumaça](#teste-de-fumaça)
+15. [Swagger UI e OpenAPI](#swagger-ui-e-openapi)
+16. [Exemplos de chamada](#exemplos-de-chamada)
+17. [Diferenças em relação ao enunciado](#diferenças-em-relação-ao-enunciado)
+18. [Arquitetura](#arquitetura)
+19. [Decisões registradas](#decisões-registradas)
+20. [Limitações conhecidas](#limitações-conhecidas)
+21. [Uso de IA](#uso-de-ia)
 
 ## Tecnologias
 | Item | Versão | Onde está definido |
@@ -115,7 +118,7 @@ docker compose up --build
 - O Compose para com erro se `POSTGRES_USER`, `POSTGRES_PASSWORD` ou `APP_SECURITY_JWT_PRIVATE_KEY` não estiverem definidos (`${VAR:?...}` no `docker-compose.yml`).
 - A aplicação só sobe depois que o banco passa no healthcheck (`pg_isready`).
 - O build da imagem instala o `unzip` só no estágio de compilação: o Maven Wrapper confere o SHA-256 do `.zip` do Maven (`distributionSha256Sum`) e, sem `unzip`, baixaria o `.tar.gz`, cujo hash é outro. A imagem final não contém o `unzip`.
-- Na primeira subida, o Flyway cria as tabelas (`V1` funcionários e departamentos, `V2` e `V3` contas e sessões, `V4` motivo de revogação por redefinição de senha, em `src/main/resources/db/migration/`); o Hibernate apenas valida o schema (`ddl-auto: validate`).
+- Na primeira subida, o Flyway cria as tabelas (`V1` funcionários e departamentos, `V2` e `V3` contas e sessões, `V4` motivo de revogação por redefinição de senha, `V5` auditoria, em `src/main/resources/db/migration/`); o Hibernate apenas valida o schema (`ddl-auto: validate`).
 - **Primeiro ADMIN:** se não houver conta `ADMIN` no banco, a aplicação cria uma, com funcional aleatória de 9 dígitos e a senha de `APP_SECURITY_ADMIN_INITIAL_PASSWORD`, com troca de senha obrigatória. A funcional aparece **só no log** (a senha nunca é registrada):
 
   ```powershell
@@ -291,14 +294,153 @@ Outras regras:
 
 (valor fictício)
 
+## Auditoria
+Toda operação de gestão de funcionários **concluída com sucesso** grava exatamente um registro de auditoria:
+
+| Operação | Ação gravada | Campos registrados |
+|---|---|---|
+| `POST /employees` (cadastro) | `EMPLOYEE_CREATED` | valores iniciais de `NAME`, `EMAIL`, `DEPARTMENT`, `ROLE` e `STATUS` |
+| `PATCH /employees/{id}` | `EMPLOYEE_UPDATED` | só os campos que mudaram, com valor anterior e novo |
+| `DELETE /employees/{id}` | `EMPLOYEE_DELETED` | `STATUS`: `ACTIVE` → `INACTIVE` |
+| `POST /employees/{id}/reactivate` | `EMPLOYEE_REACTIVATED` | `STATUS`: `INACTIVE` → `ACTIVE` (a emissão da senha temporária está implícita na ação) |
+| `POST /employees/{id}/password-reset` | `EMPLOYEE_PASSWORD_RESET` | `PASSWORD`, **sem valor** (só indica que a senha foi redefinida) |
+
+- **O que cada registro guarda:** quem fez (funcional e tipo da conta: `EMPLOYEE` ou `ADMIN`), a ação, o alvo (funcional), o instante em UTC e os campos alterados.
+- **Sem segredos:** nunca guarda senha (temporária, atual ou nova), hash de senha, access token, refresh token nem hash de token. O banco reforça isso: um item `PASSWORD` com valor é recusado por uma restrição `CHECK`.
+- **Mesma transação:** o registro é gravado na mesma transação da operação; ou os dois são gravados, ou nenhum. Se a gravação da auditoria falhar, a operação é desfeita e a resposta é 500 genérico.
+- **O que não gera registro:** login, refresh, logout, troca de senha, bloqueio, consultas (`GET`), tentativas recusadas (400, 401, 403, 404, 409), `PATCH` sem mudança efetiva, a criação do primeiro `ADMIN` e a carga do perfil `demo`.
+- **Onde fica:** tabelas `audit_records` (um registro por operação) e `audit_record_changes` (os campos), criadas pela migration `V5`. A aplicação só insere; não altera nem apaga registros.
+- **Sem endpoint de consulta:** não há rota de auditoria na API (`GET /audit` responde como rota inexistente, e o OpenAPI não lista nada de auditoria). A consulta é feita direto no banco, por quem administra o banco. Exemplo com o Compose (os últimos 20 itens):
+
+  ```powershell
+  "SELECT r.id, r.occurred_at, r.actor_id, r.actor_type, r.action, r.target_id, c.field, c.old_value, c.new_value FROM audit_records r JOIN audit_record_changes c ON c.audit_record_id = r.id ORDER BY r.id DESC, c.position LIMIT 20;" |
+    docker compose exec -T db sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
+  ```
+
+  O SQL vai pela entrada padrão e o `psql` usa o usuário e o banco do próprio contêiner (sem digitar senha). Com outro nome de projeto, acrescente `-p <projeto>` depois de `docker compose`. No PowerShell 5.1, acentos dos nomes podem aparecer trocados na tela (é só a exibição do console).
+- A auditoria contém nomes e e-mails (valores anteriores e novos): ver [Limitações conhecidas](#limitações-conhecidas).
+
+## Perfil demo (somente demonstração)
+> [!CAUTION]
+> **Não use em produção.** O perfil `demo` cria pessoas fictícias e um `ADMIN` com **senhas públicas** (escritas abaixo e no `src/main/resources/application-demo.yaml`). Ele fica desligado por padrão e só é ativado pela sobreposição `docker-compose.demo.yml`. Ao subir com ele, o log mostra o aviso `Perfil demo ATIVO: ... Não use em produção.`
+
+Como funciona:
+- A carga só acontece em banco **vazio** (sem nenhuma conta e sem nenhum funcionário). Em qualquer outro caso ela é ignorada, com o aviso `Carga do perfil demo ignorada: o banco não está vazio.` Reiniciar o ambiente não duplica nada.
+- Ela cria seis pessoas e um `ADMIN` de demonstração, todos **sem troca de senha obrigatória**, e substitui a criação do primeiro `ADMIN` (não é preciso definir `APP_SECURITY_ADMIN_INITIAL_PASSWORD`).
+- As funcionais são **geradas pelo sistema** (9 dígitos aleatórios) e aparecem no log; as senhas nunca aparecem no log.
+- A carga não gera registros de auditoria.
+
+| Rótulo | Nome | Departamento | Cargo | Senha |
+|---|---|---|---|---|
+| `TM-T` | Tiago Moreira | Tecnologia | `TEAM_MEMBER` | `Demo-Pessoas-2026!` |
+| `COORD-T` | Carla Teixeira | Tecnologia | `COORD` | `Demo-Pessoas-2026!` |
+| `MGR-T` | Marcos Tavares | Tecnologia | `MANAGER` | `Demo-Pessoas-2026!` |
+| `TM-A` | Tânia Azevedo | Arquitetura | `TEAM_MEMBER` | `Demo-Pessoas-2026!` |
+| `COORD-A` | Caio Almeida | Arquitetura | `COORD` | `Demo-Pessoas-2026!` |
+| `MGR-A` | Mariana Assis | Arquitetura | `MANAGER` | `Demo-Pessoas-2026!` |
+| `ADMIN` | (conta técnica, sem funcionário) | — | — | `Demo-Admin-2026!` |
+
+Os e-mails são `<nome.sobrenome>@` + o domínio configurado (por exemplo, `tiago.moreira@itau-unibanco.com.br`).
+
+### Subir o ambiente de demonstração
+A partir de um clone limpo, prepare o `.env` como em [Executar com Docker Compose](#executar-com-docker-compose-clone-limpo) (`POSTGRES_USER`, `POSTGRES_PASSWORD` e a chave do JWT; `APP_SECURITY_ADMIN_INITIAL_PASSWORD` pode ficar vazio). Depois:
+
+```powershell
+# Nome de projeto próprio (-p userapi-demo): volume próprio (userapi-demo_db-data), banco novo e vazio,
+# separado do ambiente normal. As duas sobreposições (-f) ativam o perfil demo.
+docker compose -p userapi-demo -f docker-compose.yml -f docker-compose.demo.yml up --build -d
+
+# Aviso do perfil e funcionais geradas (aguarde a aplicação terminar de subir)
+docker compose -p userapi-demo logs app | Select-String "Perfil demo|Demo:"
+# ... WARN ... Perfil demo ATIVO: cria pessoas e credenciais públicas de demonstração. Não use em produção.
+# ... INFO ... Demo: funcional 123456789 | Tiago Moreira | TEAM_MEMBER | Tecnologia
+# ... INFO ... Demo: ADMIN de demonstração, funcional 987654321
+```
+
+- As portas são as do `docker-compose.yml` (`APP_PORT`, padrão 8080; `DB_HOST_PORT`, padrão 5432). Se o ambiente normal estiver no ar, pare-o antes ou mude as duas portas no `.env`.
+- Para parar: `docker compose -p userapi-demo -f docker-compose.yml -f docker-compose.demo.yml down` (**sem** `-v`, preserva o volume). Usar `-v` apaga o volume de demonstração e todos os dados dele.
+
+### Roteiro (PowerShell 5.1 + `curl.exe`)
+Execute na mesma sessão, na pasta do projeto. Cada passo mostra o status HTTP obtido; o esperado está no comentário.
+
+```powershell
+$base = 'http://localhost:8080'     # ajuste se mudou APP_PORT
+$senhaPessoas = 'Demo-Pessoas-2026!' # senhas PÚBLICAS de demonstração
+$senhaAdmin   = 'Demo-Admin-2026!'
+
+# 0. Funcionais lidas do log (chave = cargo-departamento)
+$f = @{}
+docker compose -p userapi-demo logs app | Select-String 'Demo: funcional (\d{9}) \| .+ \| (\w+) \| (\S+)\s*$' |
+  ForEach-Object { $m = $_.Matches[0]; $f["$($m.Groups[2].Value)-$($m.Groups[3].Value)"] = $m.Groups[1].Value }
+$admin  = (docker compose -p userapi-demo logs app | Select-String 'ADMIN de demonstra\S*, funcional (\d{9})').Matches[0].Groups[1].Value
+$tmT    = $f['TEAM_MEMBER-Tecnologia']; $coordT = $f['COORD-Tecnologia'];  $mgrT = $f['MANAGER-Tecnologia']
+$tmA    = $f['TEAM_MEMBER-Arquitetura']; $mgrA  = $f['MANAGER-Arquitetura']
+"ADMIN=$admin TM-T=$tmT COORD-T=$coordT MGR-T=$mgrT TM-A=$tmA MGR-A=$mgrA"
+
+# Login com curl.exe: mostra o status e devolve o access token
+function Get-DemoToken($id, $senha) {
+  $out = @{ id = $id; password = $senha } | ConvertTo-Json -Compress |
+    curl.exe -s -w "`n%{http_code}" -X POST -H "Content-Type: application/json" --data-binary '@-' "$base/auth/login"
+  $json = ($out[0..($out.Count - 2)] -join "`n") | ConvertFrom-Json
+  Write-Host "login $id -> $($out[-1]) (passwordChangeRequired: $($json.passwordChangeRequired))"
+  $json.accessToken
+}
+
+# 1. Login do ADMIN, de COORD-T e de MGR-T                        esperado: 200 (passwordChangeRequired: False) nos três
+$tAdmin = Get-DemoToken $admin  $senhaAdmin
+$tCoord = Get-DemoToken $coordT $senhaPessoas
+$tMgr   = Get-DemoToken $mgrT   $senhaPessoas
+
+# 2. ADMIN lista todos                                            esperado: 200, X-Total-Count: 6
+curl.exe -s -o NUL -D - -H "Authorization: Bearer $tAdmin" "$base/employees" | Select-String '^HTTP/|X-Total-Count'
+
+# 3. COORD-T lista: só ele mesmo e o TM-T (próprio departamento)  esperado: 200, X-Total-Count: 2
+curl.exe -s -o NUL -D - -H "Authorization: Bearer $tCoord" "$base/employees" | Select-String '^HTTP/|X-Total-Count'
+curl.exe -s -H "Authorization: Bearer $tCoord" "$base/employees" | ConvertFrom-Json | Format-Table id, name, role, department
+
+# 4. COORD-T consulta o TEAM_MEMBER de Arquitetura (TM-A)         esperado: 404 (não vê; igual a inexistente)
+curl.exe -s -o NUL -w "%{http_code}`n" -H "Authorization: Bearer $tCoord" "$base/employees/$tmA"
+
+# 5. COORD-T tenta cadastrar um COORD                             esperado: 403
+@{ name = 'Rafael Costa'; email = 'rafael.costa@itau-unibanco.com.br'; department = 'Tecnologia'; role = 'COORD' } | ConvertTo-Json -Compress |
+  curl.exe -s -o NUL -w "%{http_code}`n" -X POST -H "Authorization: Bearer $tCoord" -H "Content-Type: application/json" --data-binary '@-' "$base/employees"
+
+# 6. MGR-T tenta excluir outro gerente (MGR-A)                    esperado: 403 (vê, mas não gerencia gerentes)
+curl.exe -s -o NUL -w "%{http_code}`n" -X DELETE -H "Authorization: Bearer $tMgr" "$base/employees/$mgrA"
+
+# 7. MGR-T altera o nome do TM-T (operação permitida)             esperado: 200 com o registro atualizado
+@{ name = 'Tiago Moreira Lima' } | ConvertTo-Json -Compress |
+  curl.exe -s -w "`n%{http_code}`n" -X PATCH -H "Authorization: Bearer $tMgr" -H "Content-Type: application/json" --data-binary '@-' "$base/employees/$tmT"
+
+# 8. (opcional) Auditoria pelo psql                               esperado: 1 registro EMPLOYEE_UPDATED, ator MGR-T (EMPLOYEE),
+#    alvo TM-T, campo NAME de "Tiago Moreira" para "Tiago Moreira Lima"; os passos 4 a 6 não geram registro
+"SELECT r.actor_id, r.actor_type, r.action, r.target_id, c.field, c.old_value, c.new_value FROM audit_records r JOIN audit_record_changes c ON c.audit_record_id = r.id ORDER BY r.id, c.position;" |
+  docker compose -p userapi-demo exec -T db sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
+```
+
+| Passo | Chamada | Esperado |
+|---|---|---|
+| 1 | Login do `ADMIN`, de `COORD-T` e de `MGR-T` | 200, sem troca obrigatória |
+| 2 | `ADMIN`: `GET /employees` | 200, 6 pessoas |
+| 3 | `COORD-T`: `GET /employees` | 200, só `COORD-T` e `TM-T` |
+| 4 | `COORD-T`: `GET /employees/{TM-A}` | 404 |
+| 5 | `COORD-T`: `POST /employees` com `role = COORD` | 403 |
+| 6 | `MGR-T`: `DELETE /employees/{MGR-A}` | 403 |
+| 7 | `MGR-T`: `PATCH /employees/{TM-T}` com nome novo | 200 |
+| 8 | `psql`: auditoria | 1 registro (`EMPLOYEE_UPDATED`, campo `NAME`) |
+
+- Se o log já não estiver disponível (por exemplo, depois de recriar o contêiner da aplicação), as funcionais também saem do banco: `"SELECT id, role, department FROM employees ORDER BY department, role; SELECT id AS admin_id FROM accounts WHERE type = 'ADMIN';" | docker compose -p userapi-demo exec -T db sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'`.
+- Repetir o passo 7 com o mesmo nome devolve 200 sem mudança e não grava auditoria. O access token vale 15 minutos; se o roteiro demorar mais, repita o passo 1.
+- Para recomeçar do zero sem apagar nada, use outro nome de projeto (por exemplo, `-p userapi-demo-2`), que cria outro volume.
+
 ## Testes e cobertura
 ```powershell
 # Testes unitários (domínio, casos de uso, adaptadores), testes web (MockMvc) e ArchUnit.
 # Não precisa de banco nem de Docker.
 .\mvnw.cmd test
 
-# Tudo acima + testes de integração (*IT) com PostgreSQL real via Testcontainers + relatório JaCoCo.
-# EXIGE o Docker Desktop em execução. Sem Docker, os *IT falham (não são pulados).
+# Tudo acima + testes de integração (*IT) com PostgreSQL real via Testcontainers + relatórios
+# e metas do JaCoCo. EXIGE o Docker Desktop em execução. Sem Docker, os *IT falham (não são pulados).
 .\mvnw.cmd verify
 ```
 
@@ -307,13 +449,44 @@ Outras regras:
 - Os testes de tempo (expiração do access token, sessão de 4 horas, bloqueio de 15 minutos) usam relógio controlável, sem `sleep`.
 - O ArchUnit (`src/test/java/com/user/userapi/ArchitectureTest.java`) verifica as regras de camadas no build.
 - Os testes de integração usam a mesma linha do PostgreSQL do Compose (17).
-- **Relatório de cobertura:** depois do `.\mvnw.cmd verify`, abra `target\site\jacoco\index.html`:
+- **Agente do Mockito:** o `mockito-core` é carregado explicitamente como agente Java no Surefire e no Failsafe (`-javaagent`, junto com o agente do JaCoCo), em vez de se anexar sozinho em tempo de execução, como recomenda o Mockito 5 para o Java 21+.
+
+**Metas de cobertura (linhas), verificadas no `.\mvnw.cmd verify`:**
+
+| Recorte | Meta mínima | Relatório |
+|---|---|---|
+| `domain` (agregado de `com.user.userapi.domain`) | 90% | `target\site\jacoco-domain\index.html` |
+| `application` (agregado de `com.user.userapi.application`) | 90% | `target\site\jacoco-application\index.html` |
+| Total do projeto | 80% | `target\site\jacoco\index.html` |
+
+- Se alguma meta não for atingida, o `verify` **falha** e o log do JaCoCo diz qual regra foi violada (`Rule violated for bundle ...: lines covered ratio is X, but expected minimum is Y`).
+- A cobertura soma os testes unitários **e** os `*IT` (um único `target\jacoco.exec`).
+- **Nenhuma classe é excluída** da medição. Os relatórios por camada só recortam o que a meta de cada camada mede; o relatório completo inclui tudo.
+- Para abrir os relatórios depois do `verify`:
 
   ```powershell
   Start-Process .\target\site\jacoco\index.html
+  Start-Process .\target\site\jacoco-domain\index.html
+  Start-Process .\target\site\jacoco-application\index.html
   ```
 
-  Nesta fase a cobertura é medida e informada, mas **não bloqueia** o build. A meta mínima (verificação do JaCoCo) entra na Fase 4.
+## Integração contínua
+O workflow `.github/workflows/ci.yml` (GitHub Actions) roda:
+- em todo **push**, em **qualquer branch**;
+- em todo **pull request para a `main`** (aberto, atualizado ou reaberto).
+
+O que ele verifica, num executor `ubuntu-latest` com Java 21 (Temurin) e cache do Maven:
+1. Download do Maven pelo wrapper, com validação do SHA-256 (`distributionSha256Sum`).
+2. `./mvnw verify`: compilação, testes unitários, ArchUnit, `*IT` com PostgreSQL real via Testcontainers e as metas do JaCoCo.
+3. Build da imagem Docker a partir do `Dockerfile` (**sem publicação**: nenhum login nem push em registro), só se o `verify` passou.
+
+**Artefatos:** cada execução publica o artefato `relatorios` (também quando falha), guardado por 14 dias, com `target/surefire-reports/`, `target/failsafe-reports/` e `target/site/` (relatórios do JaCoCo).
+
+**Onde ver:** na aba **Actions** do repositório no GitHub (cada execução tem os passos, o log e o artefato para baixar) e na seção de verificações (*checks*) de cada pull request.
+
+**Branch `ci-test`:** antes de levar mudanças à `main`, o CI é testado na branch `ci-test`, que serve **só para isso**: recebe cópias de commits já verificados localmente (`git push origin <branch>:refs/heads/ci-test`) e **nunca é mesclada na `main`**. Os pull requests para a `main` saem sempre da branch de trabalho.
+
+**Segurança:** o workflow tem só permissão de leitura do conteúdo (`contents: read`), não usa `secrets` nem variáveis sensíveis; os testes usam apenas dados fictícios gerados no próprio código (chaves RSA de teste, senhas e banco do Testcontainers).
 
 ## Teste de fumaça
 O script `scripts/smoke-test.ps1` sobe a aplicação completa com o Docker Compose e executa chamadas reais:
@@ -579,12 +752,14 @@ Todos os erros seguem Problem Details (`Content-Type: application/problem+json`)
 
 | Status | Quando |
 |---|---|
-| 400 | Validação, JSON malformado, campo não permitido, parâmetro inválido, URL com trechos não permitidos (por exemplo `;`) |
+| 400 | Validação, JSON malformado (inclusive com a mesma chave repetida), campo não permitido, parâmetro inválido, URL com trechos não permitidos (por exemplo `;`) |
 | 401 | Sem token, token inválido, expirado ou de sessão encerrada; login com funcional ou senha inválidos; refresh inválido |
 | 403 | Operação proibida para o seu cargo ("Você não tem permissão para esta operação."); troca de senha obrigatória pendente (em `/employees` e no refresh), com outro texto |
 | 404 | Funcionário inexistente, inativo, que você não pode ver ou do `ADMIN` (mesma resposta em todos os casos); rota inexistente (com token válido) |
 | 405 | Método não aceito pela rota (por exemplo, `PUT /employees/{id}`), com cabeçalho `Allow` |
+| 406 | `Accept` que não admite JSON (por exemplo, `application/xml`): "Formato de resposta indisponível" |
 | 409 | E-mail já cadastrado; reativação de quem já está ativo; alteração simultânea |
+| 415 | Corpo sem `Content-Type` ou com tipo não aceito (só `application/json`): "Tipo de mídia não suportado" |
 | 500 | Erro interno, com mensagem genérica |
 
 ```powershell
@@ -625,7 +800,8 @@ Arquitetura hexagonal (portas e adaptadores) com DDD, em um único módulo Maven
 | `domain.employee` | Java puro: agregado `Employee` (com métodos de intenção, como `deactivate`, sem setters genéricos), objetos de valor (`EmployeeId`, `Email`, `Department`), enums `Role` e `EmployeeStatus`, exceções de domínio |
 | `domain.account` | Java puro: agregados `Account` (senha, troca obrigatória, tentativas, bloqueio) e `Session` (prazo de 4 horas, rotação e revogação do refresh), `PasswordPolicy` e objetos de valor |
 | `domain.authorization` | Java puro: `EmployeeAccessPolicy` (única fonte das regras de cargo e departamento), `ListingScope` (alcance da listagem como dado) e `AccessDecision` (permitido, 404 ou 403); ver [ADR 0003](docs/adr/0003-politica-de-autorizacao-e-alcance-na-consulta.md) |
-| `application.employee`, `application.account` | Casos de uso (`port.in`), portas de saída (`port.out`: repositórios, gerador de funcional, hash de senha, emissor de token) e serviços (`service`). Dependem só de `domain`, sem anotações do Spring |
+| `domain.audit` | Java puro: `AuditRecord` (registro imutável, uma fábrica por ação, sem campo de segredo) e `FieldChange` |
+| `application.employee`, `application.account`, `application.audit`, `application.demo` | Casos de uso (`port.in`), portas de saída (`port.out`: repositórios, gerador de funcional, hash de senha, emissor de token) e serviços (`service`). Dependem só de `domain`, sem anotações do Spring |
 | `adapter.in.web` | Controllers (`EmployeeController`, `AuthController`), DTOs, validadores, cabeçalhos de paginação e `ApiExceptionHandler` (Problem Details) |
 | `adapter.in.web.security` | Integração com o Spring Security: conversão do JWT no usuário autenticado (lido do banco a cada requisição), respostas 401/403/400 em Problem Details |
 | `adapter.out.persistence` | Entidades JPA, repositórios Spring Data, mapeadores e adaptadores que implementam as portas de saída |
@@ -665,22 +841,27 @@ Erros em qualquer ponto -> ApiExceptionHandler ou tratadores de segurança -> ap
 ## Limitações conhecidas
 - **HTTP sem TLS:** a aplicação não termina HTTPS. Com a porta publicada em todas as interfaces, tokens e senhas temporárias trafegam em texto na rede; fora do ambiente local, coloque um proxy com TLS na frente.
 - **Entrega da senha temporária:** ela só aparece na resposta para quem cadastrou, reativou ou redefiniu; não há envio por e-mail nem outro canal. Se ela se perder, é preciso redefinir a senha de novo.
-- **Sem auditoria nem perfil `demo`:** o registro de quem fez cada operação e o roteiro de demonstração ficam para a spec `004`.
+- **Auditoria sem expurgo:** os registros de auditoria nunca são apagados nem arquivados (não há política de retenção); a tabela cresce indefinidamente.
+- **Auditoria sem bloqueio de alteração no banco:** a aplicação só insere registros, mas o banco não impede `UPDATE` nem `DELETE` nas tabelas de auditoria; quem tem acesso direto ao banco (hoje, um superusuário) pode alterá-las.
+- **Dados pessoais na auditoria:** os registros guardam nomes e e-mails (valores anteriores e novos). Aqui os dados são fictícios; em uso real, isso exigiria uma política de privacidade e de acesso ao banco.
+- **Perfil `demo` dentro da imagem:** o `application-demo.yaml` (com as senhas públicas) vai no JAR. Ativá-lo por engano num banco novo criaria as contas de demonstração; o aviso no log e a regra "só em banco vazio" reduzem o risco, mas não o eliminam.
 - **Sessões e refresh tokens não são apagados:** os registros de sessões encerradas ou expiradas ficam no banco (não há limpeza agendada).
-- **Sem limite de taxa** (rate limiting) no login e no refresh; a proteção contra tentativas é o bloqueio da conta após 5 erros.
+- **Sem limite de taxa** (rate limiting) no login e no refresh, e agora com a porta da aplicação publicada em todas as interfaces: qualquer máquina da rede pode tentar senhas. A proteção é o bloqueio da conta após 5 erros (que também permite bloquear de propósito a conta de outra pessoa por 15 minutos).
+- **Enumeração de e-mail pelo 409:** quem tem permissão de cadastrar ou de alterar o e-mail de alguém recebe 409 quando o e-mail já existe, inclusive de funcionários que essa pessoa não vê (ou inativos). A política é verificada antes, então só quem já pode cadastrar ou editar consegue fazer essa pergunta.
+- **Swagger UI e `/v3/api-docs` públicos:** a documentação da API é acessível sem token (permitido pela R002-22); ela descreve as rotas, mas não expõe dados.
 - **Funcionários da Fase 2 sem conta:** bancos criados antes da spec 002 mantêm os funcionários antigos, mas eles não ganham conta (não há migração de dados); a reativação e a redefinição de senha deles respondem 500 (erro genérico, nada é gravado). Recrie o volume se precisar de um ambiente coerente (apaga todos os dados).
 - **Funcionários cadastrados durante a spec 002:** a conta deles nasceu sem senha; o login responde 401 até que alguém com permissão redefina a senha (`POST /employees/{id}/password-reset`).
 - **Spring Boot 3.5 sem suporte open source** desde 30/06/2026 (ver ADR 0001). Para uso real, a recomendação é migrar para a 4.x ou contratar suporte estendido.
-- **Sem CI** (GitHub Actions entra na Fase 4) e **sem meta de cobertura** no build (o JaCoCo só gera o relatório nesta fase).
+- **Sem CD:** o CI só verifica e constrói a imagem; não há implantação nem publicação de imagem em registro.
+- **Actions fixadas pela tag maior** (`actions/checkout@v7`, `actions/setup-java@v6`, `actions/upload-artifact@v7`), não pelo SHA do commit: uma nova versão dentro da mesma tag maior é usada automaticamente, sem revisão.
+- **Sem verificação automática de vulnerabilidades** nas dependências (nem no CI).
 - **Sem Actuator nem healthcheck da aplicação** no Compose (o Actuator entra na Fase 5, protegido). O Compose só espera o healthcheck do banco.
-- **Usuário do banco:** a aplicação se conecta com o usuário criado pela imagem do PostgreSQL (`POSTGRES_USER`), que é superusuário. Um usuário dedicado, sem superusuário, fica para a Fase 4.
-- **Tamanho do corpo da requisição:** não há limite próprio configurado além dos padrões do servidor embutido (Fase 4).
-- **Chave JSON duplicada:** um corpo com a mesma chave repetida não é recusado explicitamente (Fase 4).
-- **Checksum do Maven Wrapper:** o download do Maven pelo wrapper não é verificado por checksum (Fase 4).
+- **Usuário do banco:** a aplicação se conecta com o usuário criado pela imagem do PostgreSQL (`POSTGRES_USER`), que é superusuário. Um usuário dedicado, com privilégios mínimos, não foi feito (mudaria a inicialização do banco e exigiria recriar os volumes).
+- **Tamanho do corpo da requisição:** não há limite próprio configurado além dos padrões do servidor embutido.
+- **Caracteres invisíveis no nome:** caracteres de formatação (`\p{Cf}`) e os separadores U+2028/U+2029 são aceitos no `name`, e o banco não tem `CHECK` para o nome (os caracteres de controle continuam recusados).
 - **Ordem das validações:** no caso de uso, nome e cargo são validados depois das consultas de departamento e e-mail ao banco (na entrada HTTP, o Bean Validation já recusa esses casos antes).
 - **Log de colisões de unicidade:** em cadastros simultâneos com o mesmo e-mail, o Hibernate registra uma linha `ERROR` com o nome da restrição (`uk_employees_email`). Ela foi mantida para dar visibilidade a erros SQL reais e não contém o e-mail (o driver está com `logServerErrorDetail=false`).
 - **Volumes locais antigos:** um nome com caractere de controle gravado por uma versão anterior às correções de 29/11/2026 deixa de ser lido. Se isso acontecer num ambiente local, recrie o volume do banco (`docker compose down -v` apaga todos os dados).
-- **Respostas 406 e 415:** ainda usam o texto padrão do Spring, em inglês (padronização na Fase 4).
 - **Buscas "contém"** (`name`, `email`) não usam índice; aceitável para o volume esperado.
 - **Imagem Docker:** os testes não rodam no build da imagem (`-DskipTests`); eles rodam no `.\mvnw.cmd verify`.
 
