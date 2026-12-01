@@ -122,12 +122,12 @@ class SessionTest {
             Arguments.of("expiração sem instante", (Runnable) () -> openAtTen().accessTokenExpiry(null)));
     }
 
-    // R002-15: os motivos de revogação desta spec
+    // R002-15: os motivos de revogação da spec 002, mais o PASSWORD_RESET da spec 003 (R003-13)
     @Test
     void revocationReasonsOfThisSpec() {
         assertThat(RevocationReason.values()).containsExactly(RevocationReason.LOGOUT,
             RevocationReason.PASSWORD_CHANGED, RevocationReason.REFRESH_REUSE, RevocationReason.ACCOUNT_LOCKED,
-            RevocationReason.EMPLOYEE_DEACTIVATED);
+            RevocationReason.EMPLOYEE_DEACTIVATED, RevocationReason.PASSWORD_RESET);
     }
 
     // Design: sem setters públicos genéricos

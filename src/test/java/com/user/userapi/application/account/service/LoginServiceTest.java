@@ -137,7 +137,7 @@ class LoginServiceTest {
                 when(employeeRepository.findById(ID)).thenReturn(Optional.empty());
             }
             case NO_USABLE_PASSWORD -> {
-                givenAccount(Account.newEmployeeAccount(ID, CREATED));
+                givenAccount(Account.restore(ID, AccountType.EMPLOYEE, null, true, 0, null, CREATED, CREATED));
                 givenEmployee(EmployeeStatus.ACTIVE);
             }
             case LOCKED_CORRECT, LOCKED_WRONG -> {

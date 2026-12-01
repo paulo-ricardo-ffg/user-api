@@ -37,21 +37,72 @@ class AccountTest {
         }
     }
 
-    // R002-01 CA-01 e R002-02 CA-02: conta EMPLOYEE com todos os campos, sem senha utilizável e com troca obrigatória
+    /** Conta EMPLOYEE criada na spec 002: sem senha utilizável e com troca obrigatória (R003-14 CA-03). */
+    private static Account employeeWithoutUsablePassword() {
+        return Account.restore(ID, AccountType.EMPLOYEE, null, true, 0, null, CREATED, CREATED);
+    }
+
+    // R002-01 CA-01 e R003-07 CA-05 (substitui o R002-02 CA-02): conta EMPLOYEE com todos os campos, hash da senha
+    // temporária e troca obrigatória
     @Test
-    void newEmployeeAccountHasAllFieldsAndNoUsablePassword() {
-        Account account = Account.newEmployeeAccount(ID, CREATED);
+    void newEmployeeAccountHasTemporaryPasswordAndRequiresChange() {
+        Account account = Account.newEmployeeAccount(ID, HASH, CREATED);
 
         assertThat(account.id()).isEqualTo(ID);
         assertThat(account.type()).isEqualTo(AccountType.EMPLOYEE);
-        assertThat(account.passwordHash()).isEmpty();
-        assertThat(account.hasUsablePassword()).isFalse();
+        assertThat(account.passwordHash()).contains(HASH);
+        assertThat(account.hasUsablePassword()).isTrue();
         assertThat(account.passwordChangeRequired()).isTrue();
         assertThat(account.failedAttempts()).isZero();
         assertThat(account.lockedUntil()).isEmpty();
         assertThat(account.createdAt()).isEqualTo(CREATED);
         assertThat(account.updatedAt()).isEqualTo(CREATED);
-        assertThat(account.loginEligibility(true, CREATED)).isEqualTo(LoginEligibility.NO_USABLE_PASSWORD);
+        assertThat(account.loginEligibility(true, CREATED)).isEqualTo(LoginEligibility.ELIGIBLE);
+        assertThatThrownBy(() -> Account.newEmployeeAccount(ID, null, CREATED))
+            .isInstanceOf(InvalidAccountDataException.class);
+    }
+
+    // R003-13 CA-01, CA-06 e R003-12: grava o hash temporário, liga a troca obrigatória, zera contagem e bloqueio
+    @Test
+    void resetPasswordSetsHashRequiresChangeAndClearsLock() {
+        Account account = employeeWithPassword(4);
+        account.registerFailedAttempt(T10_00);
+        assertThat(account.isLockedAt(T10_00.plusSeconds(60))).isTrue();
+        Instant later = T10_00.plusSeconds(60);
+
+        account.resetPassword(OTHER_HASH, later);
+
+        assertThat(account.passwordHash()).contains(OTHER_HASH);
+        assertThat(account.passwordChangeRequired()).isTrue();
+        assertThat(account.failedAttempts()).isZero();
+        assertThat(account.lockedUntil()).isEmpty();
+        assertThat(account.isLockedAt(later)).isFalse();
+        assertThat(account.updatedAt()).isEqualTo(later);
+        assertThat(account.createdAt()).isEqualTo(CREATED);
+        assertThat(account.loginEligibility(true, later)).isEqualTo(LoginEligibility.ELIGIBLE);
+
+        Account withAttempts = employeeWithPassword(3);
+        withAttempts.resetPassword(OTHER_HASH, later);
+        assertThat(withAttempts.failedAttempts()).isZero();
+        assertThatThrownBy(() -> withAttempts.resetPassword(null, later))
+            .isInstanceOf(InvalidAccountDataException.class);
+        assertThatThrownBy(() -> withAttempts.resetPassword(HASH, null))
+            .isInstanceOf(InvalidAccountDataException.class);
+        assertThat(withAttempts.passwordHash()).contains(OTHER_HASH);
+    }
+
+    // R003-14 CA-03: conta da spec 002 sem senha utilizável passa a ter a senha temporária
+    @Test
+    void resetPasswordWorksOnAccountWithoutUsablePassword() {
+        Account account = employeeWithoutUsablePassword();
+        assertThat(account.loginEligibility(true, T10_00)).isEqualTo(LoginEligibility.NO_USABLE_PASSWORD);
+
+        account.resetPassword(HASH, T10_00);
+
+        assertThat(account.hasUsablePassword()).isTrue();
+        assertThat(account.passwordHash()).contains(HASH);
+        assertThat(account.passwordChangeRequired()).isTrue();
+        assertThat(account.loginEligibility(true, T10_00)).isEqualTo(LoginEligibility.ELIGIBLE);
     }
 
     // R002-21 CA-01: ADMIN nasce com o hash inicial e troca obrigatória
@@ -130,7 +181,9 @@ class AccountTest {
     void eligibilityConsidersHolderStatusOnlyForEmployees() {
         assertThat(employeeWithPassword(0).loginEligibility(false, T10_00)).isEqualTo(LoginEligibility.INACTIVE);
         assertThat(employeeWithPassword(0).loginEligibility(true, T10_00)).isEqualTo(LoginEligibility.ELIGIBLE);
-        assertThat(Account.newEmployeeAccount(ID, CREATED).loginEligibility(false, T10_00))
+        assertThat(Account.newEmployeeAccount(ID, HASH, CREATED).loginEligibility(false, T10_00))
+            .isEqualTo(LoginEligibility.INACTIVE);
+        assertThat(employeeWithoutUsablePassword().loginEligibility(false, T10_00))
             .isEqualTo(LoginEligibility.INACTIVE);
         assertThat(Account.newAdmin(ID, HASH, CREATED).loginEligibility(false, T10_00))
             .isEqualTo(LoginEligibility.ELIGIBLE);
@@ -171,7 +224,7 @@ class AccountTest {
     // Design: conta sem senha utilizável ganha senha pela troca
     @Test
     void changePasswordGivesUsablePasswordToEmployeeAccount() {
-        Account account = Account.newEmployeeAccount(ID, CREATED);
+        Account account = employeeWithoutUsablePassword();
 
         account.changePassword(HASH, T10_00);
 
@@ -204,8 +257,14 @@ class AccountTest {
                 Account.restore(ID, AccountType.EMPLOYEE, HASH, false, 0, null, null, CREATED)),
             Arguments.of("atualização nula", (Runnable) () ->
                 Account.restore(ID, AccountType.EMPLOYEE, HASH, false, 0, null, CREATED, null)),
-            Arguments.of("fábrica EMPLOYEE com id nulo", (Runnable) () -> Account.newEmployeeAccount(null, CREATED)),
-            Arguments.of("fábrica EMPLOYEE com instante nulo", (Runnable) () -> Account.newEmployeeAccount(ID, null)),
+            Arguments.of("fábrica EMPLOYEE com id nulo", (Runnable) () ->
+                Account.newEmployeeAccount(null, HASH, CREATED)),
+            Arguments.of("fábrica EMPLOYEE com instante nulo", (Runnable) () ->
+                Account.newEmployeeAccount(ID, HASH, null)),
+            Arguments.of("fábrica EMPLOYEE com hash nulo", (Runnable) () ->
+                Account.newEmployeeAccount(ID, null, CREATED)),
+            Arguments.of("redefinição com instante nulo", (Runnable) () ->
+                employeeWithPassword(0).resetPassword(HASH, null)),
             Arguments.of("fábrica ADMIN com instante nulo", (Runnable) () -> Account.newAdmin(ID, HASH, null)),
             Arguments.of("falha com instante nulo", (Runnable) () -> employeeWithPassword(0).registerFailedAttempt(null)),
             Arguments.of("sucesso com instante nulo", (Runnable) () ->
@@ -270,9 +329,9 @@ class AccountTest {
     // Design: igualdade só pela funcional
     @Test
     void equalityIsById() {
-        Account first = Account.newEmployeeAccount(ID, CREATED);
-        Account sameId = Account.newAdmin(ID, HASH, T10_00);
-        Account otherId = Account.newEmployeeAccount(EmployeeId.of("987654321"), CREATED);
+        Account first = Account.newEmployeeAccount(ID, HASH, CREATED);
+        Account sameId = Account.newAdmin(ID, OTHER_HASH, T10_00);
+        Account otherId = Account.newEmployeeAccount(EmployeeId.of("987654321"), HASH, CREATED);
 
         assertThat(first).isEqualTo(sameId).hasSameHashCodeAs(sameId);
         assertThat(first).isNotEqualTo(otherId);

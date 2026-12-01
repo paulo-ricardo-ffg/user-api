@@ -12,6 +12,7 @@ import com.user.userapi.application.employee.port.out.EmployeeIdGenerator;
 import com.user.userapi.application.employee.port.out.EmployeeRepository;
 import com.user.userapi.application.shared.port.out.TransactionRunner;
 import com.user.userapi.domain.account.Account;
+import com.user.userapi.domain.account.AccountType;
 import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
@@ -78,7 +79,10 @@ public class RegisterEmployeeService implements RegisterEmployeeUseCase {
             try {
                 return transactionRunner.inTransaction(() -> {
                     Employee saved = employeeRepository.saveNew(employee);
-                    accountRepository.insert(Account.newEmployeeAccount(id, now));
+                    // Provisório (spec 003, lote 1): mantém a conta sem senha utilizável da spec 002 até a T08
+                    // passar a gerar a senha temporária e usar Account.newEmployeeAccount(id, hash, now).
+                    accountRepository.insert(
+                        Account.restore(id, AccountType.EMPLOYEE, null, true, 0, null, now, now));
                     return saved;
                 });
             } catch (EmployeeIdAlreadyExistsException | AccountIdAlreadyExistsException collision) {

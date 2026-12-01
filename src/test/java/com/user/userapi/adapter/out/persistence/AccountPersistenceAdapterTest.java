@@ -64,7 +64,7 @@ class AccountPersistenceAdapterTest {
     void primaryKeyViolationBecomesAccountIdAlreadyExists() {
         when(repository.saveAndFlush(any())).thenThrow(violationOf("pk_accounts"));
 
-        assertThatThrownBy(() -> adapter.insert(Account.newEmployeeAccount(ID, NOW)))
+        assertThatThrownBy(() -> adapter.insert(Account.restore(ID, AccountType.EMPLOYEE, null, true, 0, null, NOW, NOW)))
             .isInstanceOf(AccountIdAlreadyExistsException.class);
     }
 
@@ -76,13 +76,13 @@ class AccountPersistenceAdapterTest {
         DataIntegrityViolationException violation = violationOf(constraint);
         when(repository.saveAndFlush(any())).thenThrow(violation);
 
-        assertThatThrownBy(() -> adapter.insert(Account.newEmployeeAccount(ID, NOW))).isSameAs(violation);
+        assertThatThrownBy(() -> adapter.insert(Account.restore(ID, AccountType.EMPLOYEE, null, true, 0, null, NOW, NOW))).isSameAs(violation);
     }
 
     // A inserção usa uma entidade marcada como nova, para o Spring Data chamar persist (e não merge)
     @Test
     void insertPersistsNewEntity() {
-        adapter.insert(Account.newEmployeeAccount(ID, NOW));
+        adapter.insert(Account.restore(ID, AccountType.EMPLOYEE, null, true, 0, null, NOW, NOW));
 
         ArgumentCaptor<AccountJpaEntity> entity = ArgumentCaptor.forClass(AccountJpaEntity.class);
         verify(repository).saveAndFlush(entity.capture());
@@ -93,7 +93,7 @@ class AccountPersistenceAdapterTest {
     // Atualização copia o estado sobre a entidade gerenciada; conta inexistente é erro, nunca insert
     @Test
     void updateCopiesStateOntoManagedEntity() {
-        AccountJpaEntity managed = mapper.toExistingEntity(Account.newEmployeeAccount(ID, NOW));
+        AccountJpaEntity managed = mapper.toExistingEntity(Account.restore(ID, AccountType.EMPLOYEE, null, true, 0, null, NOW, NOW));
         when(repository.findById("123456789")).thenReturn(Optional.of(managed));
         PasswordHash hash = new PasswordHash("$2a$10$" + "y".repeat(53));
         Account changed = Account.restore(ID, AccountType.EMPLOYEE, hash, false, 1, null, NOW, NOW.plusSeconds(5));

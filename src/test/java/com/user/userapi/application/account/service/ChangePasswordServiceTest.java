@@ -297,7 +297,7 @@ class ChangePasswordServiceTest {
         assertThatThrownBy(() -> service.changePassword(employeeUser(), new ChangePasswordCommand(CURRENT, NEW)))
             .isInstanceOf(SessionNoLongerValidException.class);
 
-        when(accountRepository.findByIdForUpdate(ID)).thenReturn(Optional.of(Account.newEmployeeAccount(ID, CREATED)));
+        when(accountRepository.findByIdForUpdate(ID)).thenReturn(Optional.of(Account.restore(ID, AccountType.EMPLOYEE, null, true, 0, null, CREATED, CREATED)));
         assertThatThrownBy(() -> service.changePassword(employeeUser(), new ChangePasswordCommand(CURRENT, NEW)))
             .isInstanceOf(SessionNoLongerValidException.class);
 

@@ -3,14 +3,21 @@ package com.user.userapi;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import com.user.userapi.application.account.AuthenticatedUser;
+import com.user.userapi.domain.authorization.Actor;
+import com.user.userapi.domain.authorization.EmployeeAccessPolicy;
+import java.util.Set;
 
 /**
  * Regras da arquitetura hexagonal (constituição, seção 3; design 001, "Estratégia de testes").
  * R001-01 CA-04: o domínio não depende de Spring, JPA, HTTP nem Jackson.
+ * R003-01 CA-01, CA-03: política de autorização pura e usada só pela application.
  */
 @AnalyzeClasses(packages = "com.user.userapi", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
@@ -23,6 +30,15 @@ class ArchitectureTest {
     private static final String INFRASTRUCTURE = "com.user.userapi.infrastructure..";
     private static final String ADAPTER_IN_WEB_SECURITY = "com.user.userapi.adapter.in.web.security..";
     private static final String[] SECURITY_LIBRARIES = {"org.springframework.security..", "com.nimbusds.."};
+    private static final String DOMAIN_AUTHORIZATION = "com.user.userapi.domain.authorization..";
+    private static final Set<String> ACTOR_ROLE_OWNERS = Set.of(AuthenticatedUser.class.getName(),
+        Actor.class.getName());
+    private static final Set<String> ACTOR_ROLE_ACCESSORS = Set.of("role", "department");
+    /** Chamada ou referência de método ({@code ::}) a {@code role()}/{@code department()} do ator. */
+    private static final DescribedPredicate<JavaAccess<?>> READS_ACTOR_ROLE_OR_DEPARTMENT = DescribedPredicate.describe(
+        "role() or department() of AuthenticatedUser or Actor",
+        access -> ACTOR_ROLE_OWNERS.contains(access.getTargetOwner().getName())
+            && ACTOR_ROLE_ACCESSORS.contains(access.getName()));
 
     // R001-01 CA-04
     @ArchTest
@@ -95,6 +111,27 @@ class ArchitectureTest {
         .that().resideInAPackage(APPLICATION)
         .should().dependOnClassesThat().resideInAnyPackage(SECURITY_LIBRARIES)
         .because("use cases reach security libraries only through output ports (spec 002)");
+
+    // R003-01 CA-01: a política de autorização é Java puro, só com domínio e JDK
+    @ArchTest
+    static final ArchRule authorizationPolicyDependsOnlyOnDomainAndJdk = classes()
+        .that().resideInAPackage(DOMAIN_AUTHORIZATION)
+        .should().onlyDependOnClassesThat().resideInAnyPackage(DOMAIN, "java..")
+        .because("the authorization policy is a pure domain component (constitution, section 3; spec 003)");
+
+    // R003-01 CA-03: nenhuma verificação de cargo ou departamento do ator fora da application
+    @ArchTest
+    static final ArchRule adaptersAndInfrastructureDoNotReadActorRoleOrDepartment = noClasses()
+        .that().resideInAnyPackage(ADAPTER, INFRASTRUCTURE)
+        .should().accessTargetWhere(READS_ACTOR_ROLE_OR_DEPARTMENT)
+        .because("authorization by role and department lives only in the domain policy (spec 003, R003-01 CA-03)");
+
+    // R003-01 CA-01, CA-03: só a application (e o próprio pacote da política) usa a EmployeeAccessPolicy
+    @ArchTest
+    static final ArchRule onlyApplicationUsesAuthorizationPolicy = noClasses()
+        .that().resideOutsideOfPackages(APPLICATION, DOMAIN_AUTHORIZATION)
+        .should().dependOnClassesThat().belongToAnyOf(EmployeeAccessPolicy.class)
+        .because("adapters and infrastructure only pass the actor to use cases (spec 003, design)");
 
     // Design 002: os componentes de segurança da web não dependem de adaptadores de saída.
     @ArchTest

@@ -45,7 +45,7 @@ class AccountJpaMapperTest {
     // Conta sem senha utilizável: hash e fim de bloqueio nulos na entidade e ausentes de volta
     @Test
     void roundTripWithoutPasswordOrLock() {
-        Account account = Account.newEmployeeAccount(ID, CREATED);
+        Account account = Account.restore(ID, AccountType.EMPLOYEE, null, true, 0, null, CREATED, CREATED);
 
         AccountJpaEntity entity = mapper.toExistingEntity(account);
         Account back = mapper.toDomain(entity);
@@ -78,7 +78,7 @@ class AccountJpaMapperTest {
     // Atualização: só o estado mutável é copiado sobre a entidade gerenciada
     @Test
     void copyMutableStateFromUpdatesOnlyMutableFields() {
-        AccountJpaEntity managed = mapper.toExistingEntity(Account.newEmployeeAccount(ID, CREATED));
+        AccountJpaEntity managed = mapper.toExistingEntity(Account.restore(ID, AccountType.EMPLOYEE, null, true, 0, null, CREATED, CREATED));
         Account changed = Account.restore(ID, AccountType.EMPLOYEE, HASH, false, 2, null, CREATED, UPDATED);
 
         managed.copyMutableStateFrom(mapper.toExistingEntity(changed));

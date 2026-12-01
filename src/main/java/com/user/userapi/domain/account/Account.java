@@ -47,10 +47,12 @@ public final class Account {
     }
 
     /**
-     * Conta de um funcionário recém-cadastrado: sem senha utilizável, com troca obrigatória (R002-02 CA-02).
+     * Conta de um funcionário recém-cadastrado: hash da senha temporária, troca obrigatória e nenhuma tentativa
+     * errada (R003-07 CA-05). Contas sem senha utilizável (criadas na spec 002) só existem via {@link #restore}.
      */
-    public static Account newEmployeeAccount(EmployeeId id, Instant now) {
-        return new Account(id, AccountType.EMPLOYEE, null, true, 0, null, now, now);
+    public static Account newEmployeeAccount(EmployeeId id, PasswordHash temporaryHash, Instant now) {
+        return new Account(id, AccountType.EMPLOYEE, required(temporaryHash, "passwordHash"), true, 0, null, now,
+            now);
     }
 
     /**
@@ -135,6 +137,21 @@ public final class Account {
         required(now, "now");
         this.passwordHash = newHash;
         this.passwordChangeRequired = false;
+        this.failedAttempts = 0;
+        this.lockedUntil = null;
+        this.updatedAt = now;
+    }
+
+    /**
+     * Redefinição por quem gerencia o titular, ou reativação (R003-12, R003-13): grava o hash da senha temporária,
+     * liga a troca obrigatória, zera a contagem e remove o bloqueio (Dúvida 6 da spec 003). Também dá senha
+     * utilizável a contas que não tinham (R003-14 CA-03).
+     */
+    public void resetPassword(PasswordHash temporaryHash, Instant now) {
+        required(temporaryHash, "passwordHash");
+        required(now, "now");
+        this.passwordHash = temporaryHash;
+        this.passwordChangeRequired = true;
         this.failedAttempts = 0;
         this.lockedUntil = null;
         this.updatedAt = now;

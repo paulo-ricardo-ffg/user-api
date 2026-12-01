@@ -117,7 +117,7 @@ class AccountPersistenceAdapterIT {
 
     private Account employeeAccount() {
         insertEmployeeRow(EMPLOYEE_ID);
-        Account account = Account.newEmployeeAccount(EmployeeId.of(EMPLOYEE_ID), NOW);
+        Account account = Account.restore(EmployeeId.of(EMPLOYEE_ID), AccountType.EMPLOYEE, null, true, 0, null, NOW, NOW);
         adapter.insert(account);
         return account;
     }
@@ -160,7 +160,7 @@ class AccountPersistenceAdapterIT {
         insertEmployeeRow(ADMIN_ID);
         adapter.insert(Account.newAdmin(EmployeeId.of(ADMIN_ID), HASH, NOW));
 
-        assertThatThrownBy(() -> adapter.insert(Account.newEmployeeAccount(EmployeeId.of(ADMIN_ID), NOW)))
+        assertThatThrownBy(() -> adapter.insert(Account.restore(EmployeeId.of(ADMIN_ID), AccountType.EMPLOYEE, null, true, 0, null, NOW, NOW)))
             .isInstanceOf(AccountIdAlreadyExistsException.class);
         assertThatThrownBy(() -> adapter.insert(Account.newAdmin(EmployeeId.of(ADMIN_ID), HASH, NOW.plusSeconds(1))))
             .isInstanceOf(AccountIdAlreadyExistsException.class);
