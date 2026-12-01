@@ -118,6 +118,23 @@ class EmployeePersistenceAdapterIT {
         assertThat(departmentAdapter.existsByName("Ecommerce")).isFalse();
     }
 
+    // Spec 004, R004-09: existsAny reflete qualquer funcionário, inclusive inativo; departamentos não contam
+    @Test
+    void existsAnyReflectsAnyEmployee() {
+        assertThat(adapter.existsAny()).isFalse();
+
+        saveDeactivated(employee("123456789", "Ana Souza", "ana.souza@itau-unibanco.com.br", "Tecnologia",
+            Role.TEAM_MEMBER));
+        assertThat(adapter.existsAny()).isTrue();
+
+        employeeJpaRepository.deleteAllInBatch();
+        assertThat(adapter.existsAny()).isFalse();
+
+        adapter.saveNew(employee("223456789", "Bruno Lima", "bruno.lima@itau-unibanco.com.br", "Arquitetura",
+            Role.MANAGER));
+        assertThat(adapter.existsAny()).isTrue();
+    }
+
     // R001-08 CA-01, R001-13: insere e lê de volta com a version atribuída pelo banco
     @Test
     void savesAndFindsEmployee() {

@@ -13,6 +13,9 @@ public interface EmployeeRepository {
 
     boolean existsById(EmployeeId id);
 
+    /** Verdadeiro se existir qualquer funcionário, ativo ou inativo (carga do perfil {@code demo}, R004-09). */
+    boolean existsAny();
+
     /** Considera funcionários em qualquer status, inclusive inativos. */
     boolean existsByEmail(Email email);
 

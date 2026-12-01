@@ -280,6 +280,25 @@ class AccountPersistenceAdapterIT {
         assertThat(adapter.existsAdmin()).isTrue();
     }
 
+    // Spec 004, R004-09: existsAny é verdadeiro com qualquer conta, de qualquer tipo, e falso só sem nenhuma conta
+    @Test
+    void existsAnyReflectsAnyAccount() {
+        assertThat(adapter.existsAny()).isFalse();
+
+        // Funcionário sem conta não conta como conta
+        insertEmployeeRow("223456789");
+        assertThat(adapter.existsAny()).isFalse();
+
+        employeeAccount();
+        assertThat(adapter.existsAny()).isTrue();
+
+        jdbcTemplate.execute("TRUNCATE refresh_tokens, sessions, accounts, employees");
+        assertThat(adapter.existsAny()).isFalse();
+
+        adapter.insert(Account.newAdmin(EmployeeId.of(ADMIN_ID), HASH, NOW));
+        assertThat(adapter.existsAny()).isTrue();
+    }
+
     // R002-21 CA-04: o lock consultivo serializa duas criações simultâneas do primeiro ADMIN; só um é criado
     @Test
     void advisoryLockSerializesBootstrap() throws Exception {

@@ -120,6 +120,40 @@ class AccountTest {
         assertThatThrownBy(() -> Account.newAdmin(ID, null, CREATED)).isInstanceOf(InvalidAccountDataException.class);
     }
 
+    // R004-08 CA-02: conta de demonstração (funcionário ou ADMIN) nasce com o hash, sem troca obrigatória
+    @Test
+    void newDemoAccountDoesNotRequirePasswordChange() {
+        for (AccountType type : AccountType.values()) {
+            Account account = Account.newDemoAccount(ID, type, HASH, CREATED);
+
+            assertThat(account.id()).isEqualTo(ID);
+            assertThat(account.type()).isEqualTo(type);
+            assertThat(account.passwordHash()).contains(HASH);
+            assertThat(account.hasUsablePassword()).isTrue();
+            assertThat(account.passwordChangeRequired()).isFalse();
+            assertThat(account.failedAttempts()).isZero();
+            assertThat(account.lockedUntil()).isEmpty();
+            assertThat(account.createdAt()).isEqualTo(CREATED);
+            assertThat(account.updatedAt()).isEqualTo(CREATED);
+            assertThat(account.loginEligibility(true, CREATED)).isEqualTo(LoginEligibility.ELIGIBLE);
+        }
+    }
+
+    // R004-08 CA-02: sem hash não há conta de demonstração (seria conta sem senha e sem troca obrigatória)
+    @Test
+    void newDemoAccountRequiresHash() {
+        for (AccountType type : AccountType.values()) {
+            assertThatThrownBy(() -> Account.newDemoAccount(ID, type, null, CREATED))
+                .isInstanceOf(InvalidAccountDataException.class);
+        }
+        assertThatThrownBy(() -> Account.newDemoAccount(null, AccountType.ADMIN, HASH, CREATED))
+            .isInstanceOf(InvalidAccountDataException.class);
+        assertThatThrownBy(() -> Account.newDemoAccount(ID, null, HASH, CREATED))
+            .isInstanceOf(InvalidAccountDataException.class);
+        assertThatThrownBy(() -> Account.newDemoAccount(ID, AccountType.ADMIN, HASH, null))
+            .isInstanceOf(InvalidAccountDataException.class);
+    }
+
     // R002-20 CA-01, CA-08: a 5ª falha bloqueia por 15 minutos a partir dela e zera a contagem
     @Test
     void fifthFailureLocksForFifteenMinutesAndResetsCount() {

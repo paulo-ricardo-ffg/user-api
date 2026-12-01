@@ -11,6 +11,8 @@ import com.user.userapi.application.account.ChangePasswordCommand;
 import com.user.userapi.application.account.IssuedTokens;
 import com.user.userapi.application.account.LoginCommand;
 import com.user.userapi.application.account.TemporaryPassword;
+import com.user.userapi.application.demo.DemoPerson;
+import com.user.userapi.application.demo.DemoSeedCommand;
 import com.user.userapi.application.employee.EmployeeWithTemporaryPassword;
 import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.Email;
@@ -19,9 +21,11 @@ import com.user.userapi.domain.employee.EmployeeId;
 import com.user.userapi.domain.employee.EmployeeStatus;
 import com.user.userapi.domain.employee.Role;
 import com.user.userapi.infrastructure.AdminBootstrapProperties;
+import com.user.userapi.infrastructure.DemoProperties;
 import com.user.userapi.infrastructure.JwtProperties;
 import com.user.userapi.support.TestJwtKeys;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -118,6 +122,31 @@ class SensitiveToStringTest {
             TEMPORARY_PASSWORD).toString();
 
         assertThat(response).doesNotContain(TEMPORARY_PASSWORD).contains("***").contains("123456789");
+    }
+
+    // Spec 004, T10 (R004-11 CA-02): o comando da carga do perfil demo mascara as duas senhas
+    @Test
+    void demoSeedCommandIsMasked() {
+        DemoSeedCommand command = new DemoSeedCommand(
+            List.of(new DemoPerson("Tiago Moreira", "tiago.moreira", "Tecnologia", Role.TEAM_MEMBER)),
+            PASSWORD, OTHER_PASSWORD);
+
+        assertThat(command.toString())
+            .doesNotContain(PASSWORD)
+            .doesNotContain(OTHER_PASSWORD)
+            .contains("employeePassword=***")
+            .contains("adminPassword=***")
+            .contains("Tiago Moreira");
+    }
+
+    // Spec 004, T12 (R004-11 CA-02): as propriedades do perfil demo mascaram as duas senhas
+    @Test
+    void demoPropertiesAreMasked() {
+        String properties = new DemoProperties(PASSWORD, OTHER_PASSWORD,
+            List.of(new DemoProperties.Person("Tiago Moreira", "tiago.moreira", "Tecnologia", Role.TEAM_MEMBER)))
+            .toString();
+
+        assertThat(properties).doesNotContain(PASSWORD).doesNotContain(OTHER_PASSWORD).contains("***");
     }
 
     private static Employee employee() {

@@ -63,6 +63,15 @@ public final class Account {
     }
 
     /**
+     * Conta do perfil {@code demo} (R004-08 CA-02): hash obrigatório, <b>sem</b> troca obrigatória, nenhuma tentativa
+     * errada e sem bloqueio. Única fábrica que cria conta sem troca obrigatória; usada só pela carga de demonstração,
+     * cujas senhas são públicas por definição. Serve para {@code EMPLOYEE} e para {@code ADMIN}.
+     */
+    public static Account newDemoAccount(EmployeeId id, AccountType type, PasswordHash hash, Instant now) {
+        return new Account(id, type, required(hash, "passwordHash"), false, 0, null, now, now);
+    }
+
+    /**
      * Reconstrói uma conta persistida, revalidando as invariantes sem alterar nenhum atributo.
      * {@code passwordHash} e {@code lockedUntil} podem ser nulos.
      */

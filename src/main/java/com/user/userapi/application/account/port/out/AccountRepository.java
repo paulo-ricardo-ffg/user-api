@@ -10,6 +10,9 @@ public interface AccountRepository {
 
     boolean existsAdmin();
 
+    /** Verdadeiro se existir qualquer conta, de qualquer tipo (carga do perfil {@code demo}, R004-09). */
+    boolean existsAny();
+
     /** Leitura simples, sem lock. */
     Optional<Account> findById(EmployeeId id);
 

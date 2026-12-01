@@ -54,6 +54,12 @@ public class AccountPersistenceAdapter implements AccountRepository {
         return repository.existsByType(AccountType.ADMIN);
     }
 
+    /** As tabelas são pequenas; a contagem simples basta (design 004, "Métodos novos nos repositórios"). */
+    @Override
+    public boolean existsAny() {
+        return repository.count() > 0;
+    }
+
     @Override
     public Optional<Account> findById(EmployeeId id) {
         return repository.findById(id.value()).map(mapper::toDomain);

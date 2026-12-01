@@ -46,6 +46,12 @@ public class EmployeePersistenceAdapter implements EmployeeRepository {
         return repository.existsById(id.value());
     }
 
+    /** Conta funcionários em qualquer status; tabela pequena, a contagem simples basta. */
+    @Override
+    public boolean existsAny() {
+        return repository.count() > 0;
+    }
+
     @Override
     public boolean existsByEmail(Email email) {
         return repository.existsByEmail(email.value());

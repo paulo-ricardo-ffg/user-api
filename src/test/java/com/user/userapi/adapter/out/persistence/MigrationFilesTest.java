@@ -5,11 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -137,6 +142,44 @@ class MigrationFilesTest {
             "ck_audit_record_changes_password_without_values");
         assertThat(INSERT.matcher(lower).find()).isFalse();
         assertThat(Pattern.compile("\\b(update|delete)\\b").matcher(lower).find()).isFalse();
+    }
+
+    /**
+     * Spec 004 (R004-10 CA-01): nenhuma migration, atual ou futura, insere ou copia funcionários, contas, sessões ou
+     * tokens; dados de demonstração só vêm da carga do perfil {@code demo}. O único {@code INSERT} permitido é o da
+     * lista fixa de departamentos (V1). Lê todos os arquivos da pasta, não só os conhecidos.
+     */
+    @Test
+    void noMigrationInsertsEmployeesOrAccounts() throws IOException {
+        Path folder = Path.of("src", "main", "resources", "db", "migration");
+        List<Path> migrations;
+        try (Stream<Path> files = Files.list(folder)) {
+            migrations = files.filter(file -> file.getFileName().toString().endsWith(".sql")).sorted().toList();
+        }
+        assertThat(migrations).as("migrations V1 a V5 na pasta").hasSizeGreaterThanOrEqualTo(5);
+
+        Pattern insertInto = Pattern.compile("\\binsert\\s+into\\s+([a-z_][a-z0-9_.\"]*)");
+        Pattern copyInto = Pattern.compile("\\bcopy\\s+([a-z_][a-z0-9_.\"]*)");
+        Pattern protectedTables = Pattern.compile(
+            "\\b(employees|accounts|sessions|refresh_tokens|audit_records|audit_record_changes)\\b");
+        for (Path migration : migrations) {
+            String lower = withoutComments(Files.readString(migration, StandardCharsets.UTF_8).replace("\r\n", "\n"))
+                .toLowerCase(Locale.ROOT);
+            Matcher insert = insertInto.matcher(lower);
+            while (insert.find()) {
+                assertThat(insert.group(1)).as("tabela do INSERT em %s", migration.getFileName())
+                    .isEqualTo("departments");
+            }
+            assertThat(copyInto.matcher(lower).find()).as("COPY em %s", migration.getFileName()).isFalse();
+            // Nem INSERT ... SELECT disfarçado: nenhuma tabela protegida aparece depois de um INSERT
+            Matcher anyInsert = INSERT.matcher(lower);
+            while (anyInsert.find()) {
+                int end = lower.indexOf(';', anyInsert.start());
+                String statement = lower.substring(anyInsert.start(), end < 0 ? lower.length() : end);
+                assertThat(protectedTables.matcher(statement).find())
+                    .as("INSERT com tabela protegida em %s", migration.getFileName()).isFalse();
+            }
+        }
     }
 
     private static String withoutComments(String sql) {
