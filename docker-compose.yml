@@ -32,8 +32,14 @@ services:
       DB_USERNAME: ${POSTGRES_USER:?defina POSTGRES_USER no .env}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
       APP_EMPLOYEE_EMAIL_DOMAIN: ${APP_EMPLOYEE_EMAIL_DOMAIN:-itau-unibanco.com.br}
+      # Autenticação (spec 002). A chave não tem valor padrão: sem ela o Compose nem sobe (R002-08).
+      APP_SECURITY_JWT_PRIVATE_KEY: ${APP_SECURITY_JWT_PRIVATE_KEY:?defina APP_SECURITY_JWT_PRIVATE_KEY no .env}
+      APP_SECURITY_JWT_ISSUER: ${APP_SECURITY_JWT_ISSUER:-user-api}
+      # Só é exigida pela aplicação enquanto não existir ADMIN no banco (R002-21).
+      APP_SECURITY_ADMIN_INITIAL_PASSWORD: ${APP_SECURITY_ADMIN_INITIAL_PASSWORD:-}
     ports:
-      # Fase 2 sem autenticação: só na interface local do host (R001-15 CA-04). Volta a todas as interfaces na Fase 3.
+      # Só na interface local do host (R001-15 CA-04) até o fim da spec 003: até lá, qualquer conta autenticada
+      # lista, cadastra e exclui, sem regras de cargo (requirements da spec 002, Dúvida 10 = A).
       - "127.0.0.1:${APP_PORT:-8080}:8080"
 
 volumes:

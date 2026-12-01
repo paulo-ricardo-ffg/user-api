@@ -2,11 +2,13 @@
 
 > Atualize ao fim de cada tarefa relevante. Qualquer sessão nova começa lendo este arquivo.
 
-- **Atualizado em:** 30/11/2026
+- **Atualizado em:** 01/12/2026
 - **Fase:** 3 — segurança, na branch local `feat/fase-3-seguranca` (merge na `main` só ao fim da fase, com aprovação)
-- **Tarefa atual:** spec `002` (contas e autenticação). T01–T23 concluídas em 30/11/2026 (falta T24–T27 e T29). Commits: `719a179` (T01–T04, domínio + ArchUnit), `f274914` (T05–T07, portas, `LoginService`, `RefreshSessionService`) `425ec5a` (T08–T10: `LogoutService`, `LoadAuthenticatedUserService`, `ChangePasswordService`, `CreateFirstAdminService` + ajuste da spec). `06577f6` (T12–T13: migration V2, adaptadores de conta e sessão). `865e3c0` (T14: ITs de persistência + V3 que corrige `ck_accounts_employee_link`). `825416b` (T11: cadastro cria conta, exclusão revoga sessões, `SpringTransactionRunner`). `70f24e0` (T15–T16: Spring Security, JWT RS256, BCrypt, cadeia de filtros, `ProblemDetailRequestRejectedHandler`). `9f16a02` (T17–T18: `AuthController`, DTOs, `@ValidPassword`, handlers, serviços de conta, `FirstAdminInitializer`).
+- **Tarefa atual:** spec `002` (contas e autenticação). T01–T27 concluídas em 30/11/2026 (falta só a T29, que roda junto com o fim da 003 ou antes do merge). `b6462c8` (T22–T23). Commits: `719a179` (T01–T04, domínio + ArchUnit), `f274914` (T05–T07, portas, `LoginService`, `RefreshSessionService`) `425ec5a` (T08–T10: `LogoutService`, `LoadAuthenticatedUserService`, `ChangePasswordService`, `CreateFirstAdminService` + ajuste da spec). `06577f6` (T12–T13: migration V2, adaptadores de conta e sessão). `865e3c0` (T14: ITs de persistência + V3 que corrige `ck_accounts_employee_link`). `825416b` (T11: cadastro cria conta, exclusão revoga sessões, `SpringTransactionRunner`). `70f24e0` (T15–T16: Spring Security, JWT RS256, BCrypt, cadeia de filtros, `ProblemDetailRequestRejectedHandler`). `9f16a02` (T17–T18: `AuthController`, DTOs, `@ValidPassword`, handlers, serviços de conta, `FirstAdminInitializer`).
   - T19–T21 concluídas (`AuthenticationFlowIT` 19, `PasswordAndLockoutIT` 14, `RefreshConcurrencyIT` 5; apoio em `support/`: `AuthFixtures` (contas por SQL, BCrypt custo 4), `AuthHttp`, `MutableClockTestConfiguration`, `TestSecurityProperties`, reaproveitáveis na T22–T23). Nenhum defeito no código principal. Gravadas em `8f558d3`.
   - T22–T23 concluídas (`FirstAdminBootstrapIT` 4, `StartupFailureIT` 4, `EmployeeAccountIT` 4, `UserApiApplicationIT` +2 testes de 401 sem token, a registrar na verification; `support/ProgrammaticStartup`). `verify` do orquestrador: código 0, Surefire 687, Failsafe 127. Decisão do usuário (30/11/2026): mensagem da chave JWT ausente fica como está ("não contém uma chave privada RSA PKCS#8 válida", cita a variável, sem valor). Lotes um por vez: dois `verify` ao mesmo tempo disputam o `target/`.
+  - T24–T27 concluídas (30/11/2026), em paralelo: `java-developer` (T24, `OpenApiDocumentIT` 5 testes; segurança global no OpenAPI anulada em login/refresh) e `devops-docs` (T25–T27). `verify` do orquestrador: código 0, Surefire 687, Failsafe 132. Fumaça `userapi-smoke-f3-2`: 103 OK, 0 falhas; Insomnia 34/34 requisições contra o Compose; exemplos do README executados. Volumes de teste preservados (`userapi-smoke-f3-1/2`, `userapi-insomnia-f3-1`, `userapi-readme-f3-1`; apagar exige aprovação). Escolhas internas aceitas: chave da fumaça só em memória; corpo dos 401/403 no `Invoke-WebRequest` do PS 5.1 lido por `ErrorDetails.Message` (documentado). Importação no aplicativo Insomnia não conferida (não instalado).
+  - **Spec 003 aprovada pelo usuário em 01/12/2026:** requirements (22 requisitos), design + tasks (T01–T25, 4 lotes) e ADR 0003; opção A nas 11 dúvidas. Implementação: lote 1 (T01–T05) → lote 2 (T06–T14) → lote 3 (T15–T18) → lote 4 (T19–T25).
   - **Prazo (usuário, 30/11/2026): agilizar a Fase 3.** Diferenciais: PostgreSQL/migrations, Testcontainers e Compose feitos; JaCoCo só relatório (metas na Fase 4); CI/CD e Spring Boot Admin faltam. Kafka não entra (regra de simplicidade).
   - Para a verification (T29): incluir os extras `PasswordAndLockoutIT#fourErrorsAfterLockEndDoNotLockAgain` e `#successfulChangeResetsAttempts` na matriz; a T21 confere "no máximo um 200" (não registra quantas rodadas tiveram vencedora).
   - Evidência T08–T10: `.\mvnw.cmd -q verify` (orquestrador) com código 0; Surefire 536, Failsafe 36, 0 falhas/erros/ignorados.
@@ -73,6 +75,10 @@ Spec `002`: seguir em lotes pelo `tasks.md`: T11 (cadastro cria conta; exclusão
 |---|---|
 | Sáb 28/11, 22h | Fase 1 |
 | Dom 29/11, noite | Fase 2 |
-| Seg 30/11, tarde | Fase 3 (3 specs) |
-| Seg 30/11, noite | Fase 4 e, se houver tempo, Fase 5 |
-| Ter 01/12, 10h | Somente correções, verificação final e publicação |
+| Seg 30/11, noite | Spec 002 fechada (T24–T27, T29) |
+| Ter 01/12, manhã | Spec 003: documentos (aprovação num único momento, se o usuário aceitar) |
+| Ter 01/12, tarde | Spec 003: implementação; Fase 4 (CI + metas do JaCoCo) em paralelo |
+| Ter 01/12, noite | Spec 004 (auditoria e perfil `demo`) e Fase 5 (Spring Boot Admin) |
+| Qua 02/12, até 8h | Somente correções, verificação final, publicação e envio |
+
+**Prazo alterado pelo usuário em 30/11/2026:** quarta-feira, 02/12/2026, às 10h (antes: 01/12, 12h); atualizado no `CLAUDE.md` e no `prompt-mestre.md`. Meta do usuário: terminar na madrugada. Escopo mantido inteiro, sem cortes (specs 003 e 004, CI, JaCoCo e Spring Boot Admin). Spec 003: requirements, design e tasks apresentados para aprovação num único momento (dois "sim": spec e plano) — decisão do usuário em 30/11/2026.

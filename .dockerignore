@@ -12,6 +12,7 @@ docs/
 .env
 .env.*
 *.pem
+*.der
 *.key
 *.p12
 *.jks

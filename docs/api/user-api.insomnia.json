@@ -1,15 +1,15 @@
 {
   "_type": "export",
   "__export_format": 4,
-  "__export_date": "2026-11-29T00:00:00.000Z",
+  "__export_date": "2026-11-30T00:00:00.000Z",
   "__export_source": "user-api (gerado com auxílio da IA)",
   "resources": [
     {
       "_id": "wrk_userapi",
       "_type": "workspace",
       "parentId": null,
-      "name": "user-api (Fase 2)",
-      "description": "Requisições da API de funcionários (spec 001). Esta versão NÃO tem autenticação. Ajuste base_url e employee_id no ambiente. Todos os dados são fictícios.",
+      "name": "user-api (autenticação, spec 002)",
+      "description": "Requisições da API de funcionários com autenticação (specs 001 e 002). Fluxo: 0. Autenticação > login (copie accessToken e refreshToken para as variáveis access_token e refresh_token do ambiente) > troca de senha obrigatória no primeiro login > novo login > demais pastas. Todas as requisições de /employees usam Bearer {{ _.access_token }}. Até a spec 003 só o ADMIN consegue fazer login. Todos os dados são fictícios; o ambiente traz só marcadores, nunca tokens ou senhas reais.",
       "scope": "collection"
     },
     {
@@ -19,6 +19,11 @@
       "name": "Base Environment",
       "data": {
         "base_url": "http://localhost:8080",
+        "admin_id": "<funcional-do-admin-no-log>",
+        "admin_password": "<senha-atual-do-admin>",
+        "new_password": "<nova-senha-de-12-a-64-caracteres>",
+        "access_token": "<cole-aqui-o-accessToken-do-login>",
+        "refresh_token": "<cole-aqui-o-refreshToken-do-login>",
         "employee_id": "123456789"
       }
     },
@@ -32,18 +37,195 @@
       }
     },
     {
+      "_id": "fld_auth",
+      "_type": "request_group",
+      "parentId": "wrk_userapi",
+      "name": "0. Autenticação (/auth)",
+      "description": "Login e refresh são públicos. Logout e troca de senha exigem Bearer. A funcional do primeiro ADMIN aparece no log da aplicação: docker compose logs app | Select-String \"Primeiro ADMIN criado\". Depois de cada login ou refresh bem-sucedido, copie accessToken e refreshToken para as variáveis access_token e refresh_token."
+    },
+    {
+      "_id": "req_auth_login_ok",
+      "_type": "request",
+      "parentId": "fld_auth",
+      "name": "200 - login",
+      "description": "Esperado: 200 com accessToken, tokenType Bearer, expiresIn (segundos, máx. 900), refreshToken, sessionExpiresAt e passwordChangeRequired; Cache-Control: no-store; sem Set-Cookie. No primeiro login do ADMIN, passwordChangeRequired = true: só a troca de senha e o logout funcionam até trocar.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"id\": \"{{ _.admin_id }}\",\n  \"password\": \"{{ _.admin_password }}\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_auth_login_401",
+      "_type": "request",
+      "parentId": "fld_auth",
+      "name": "401 - login com senha errada",
+      "description": "Esperado: 401 uniforme (title Não autenticado, detail Funcional ou senha inválidos.), igual para funcional inexistente, conta inativa ou bloqueada. Cada erro conta para o bloqueio: 5 erros seguidos bloqueiam a conta por 15 minutos.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"id\": \"{{ _.admin_id }}\",\n  \"password\": \"errada\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_auth_login_400",
+      "_type": "request",
+      "parentId": "fld_auth",
+      "name": "400 - login com propriedade desconhecida",
+      "description": "Esperado: 400 em Problem Details, sem informação sobre a conta.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"id\": \"123456789\",\n  \"password\": \"qualquer\",\n  \"role\": \"ADMIN\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_auth_change_ok",
+      "_type": "request",
+      "parentId": "fld_auth",
+      "name": "204 - trocar a própria senha",
+      "description": "Exige Bearer. Esperado: 204. Revoga todas as sessões da conta (o access token usado deixa de valer): faça login de novo com a nova senha e atualize admin_password, access_token e refresh_token no ambiente.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/change-password",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"currentPassword\": \"{{ _.admin_password }}\",\n  \"newPassword\": \"{{ _.new_password }}\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_auth_change_400",
+      "_type": "request",
+      "parentId": "fld_auth",
+      "name": "400 - troca com nova senha curta",
+      "description": "Nova senha precisa ter de 12 a 64 caracteres e até 72 bytes, e ser diferente da atual. Esperado: 400 com erro no campo newPassword; a senha não muda.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/change-password",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"currentPassword\": \"{{ _.admin_password }}\",\n  \"newPassword\": \"curta\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_auth_change_401",
+      "_type": "request",
+      "parentId": "fld_auth",
+      "name": "401 - troca de senha sem token",
+      "description": "Sem Authorization. Esperado: 401 em Problem Details com WWW-Authenticate: Bearer.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/change-password",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"currentPassword\": \"qualquer\",\n  \"newPassword\": \"qualquer-coisa-longa\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_auth_refresh_ok",
+      "_type": "request",
+      "parentId": "fld_auth",
+      "name": "200 - refresh (rotativo)",
+      "description": "Público (sem Bearer). Esperado: 200 com novo accessToken e novo refreshToken; o refresh token anterior deixa de valer. Reutilizar um refresh já trocado revoga a sessão inteira (401). Atualize access_token e refresh_token no ambiente.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/refresh",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"refreshToken\": \"{{ _.refresh_token }}\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_auth_refresh_403",
+      "_type": "request",
+      "parentId": "fld_auth",
+      "name": "403 - refresh com troca de senha obrigatória",
+      "description": "Execute com o refresh_token de um login em que passwordChangeRequired = true (primeiro login do ADMIN). Esperado: 403 em Problem Details, sem tokens, orientando a fazer login de novo e trocar a senha.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/refresh",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"refreshToken\": \"{{ _.refresh_token }}\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_auth_refresh_401",
+      "_type": "request",
+      "parentId": "fld_auth",
+      "name": "401 - refresh com token inválido",
+      "description": "Esperado: 401 (Sessão inválida ou expirada. Faça login novamente.). O mesmo vale para refresh já usado, de sessão revogada ou expirada (4 horas após o login).",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/refresh",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"refreshToken\": \"token-que-nao-existe\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_auth_logout_ok",
+      "_type": "request",
+      "parentId": "fld_auth",
+      "name": "204 - logout",
+      "description": "Exige Bearer. Esperado: 204. Depois disso, o mesmo access token recebe 401 em /employees e o refresh token da sessão recebe 401.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/logout",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_auth_logout_401",
+      "_type": "request",
+      "parentId": "fld_auth",
+      "name": "401 - logout sem token",
+      "description": "Esperado: 401 em Problem Details.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/logout",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
       "_id": "fld_post",
       "_type": "request_group",
       "parentId": "wrk_userapi",
       "name": "1. Cadastro (POST /employees)",
-      "description": "Depois do cadastro válido, copie o id da resposta para a variável employee_id do ambiente."
+      "description": "Exige Bearer (access_token). Depois do cadastro válido, copie o id da resposta para a variável employee_id do ambiente."
     },
     {
       "_id": "req_post_ok",
       "_type": "request",
       "parentId": "fld_post",
       "name": "201 - cadastrar funcionário",
-      "description": "Esperado: 201, cabeçalho Location /employees/{id} e status ACTIVE. Rodar duas vezes com o mesmo e-mail dá 409.",
+      "description": "Esperado: 201, cabeçalho Location /employees/{id} e status ACTIVE. Rodar duas vezes com o mesmo e-mail dá 409. A conta do funcionário nasce sem senha (login só a partir da spec 003).",
       "method": "POST",
       "url": "{{ _.base_url }}/employees",
       "body": {
@@ -52,7 +234,7 @@
       },
       "headers": [{ "name": "Content-Type", "value": "application/json" }],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_post_409",
@@ -68,7 +250,7 @@
       },
       "headers": [{ "name": "Content-Type", "value": "application/json" }],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_post_400_fields",
@@ -84,7 +266,7 @@
       },
       "headers": [{ "name": "Content-Type", "value": "application/json" }],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_post_400_id",
@@ -100,7 +282,7 @@
       },
       "headers": [{ "name": "Content-Type", "value": "application/json" }],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_post_400_malformed",
@@ -116,7 +298,7 @@
       },
       "headers": [{ "name": "Content-Type", "value": "application/json" }],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_post_400_subdomain",
@@ -132,14 +314,14 @@
       },
       "headers": [{ "name": "Content-Type", "value": "application/json" }],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "fld_get",
       "_type": "request_group",
       "parentId": "wrk_userapi",
       "name": "2. Listagem (GET /employees)",
-      "description": "Corpo sempre em array. Cabeçalhos: X-Total-Count, X-Page, X-Page-Size e Link."
+      "description": "Exige Bearer (access_token). Corpo sempre em array. Cabeçalhos: X-Total-Count, X-Page, X-Page-Size e Link."
     },
     {
       "_id": "req_get_default",
@@ -151,7 +333,7 @@
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_get_name",
@@ -164,7 +346,7 @@
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_get_email",
@@ -176,7 +358,7 @@
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_get_dept_role",
@@ -188,7 +370,7 @@
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_get_inactive",
@@ -200,7 +382,7 @@
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_get_paging",
@@ -213,7 +395,7 @@
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_get_huge_page",
@@ -226,7 +408,7 @@
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_get_400_size",
@@ -238,7 +420,7 @@
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_get_400_role",
@@ -250,14 +432,14 @@
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "fld_delete",
       "_type": "request_group",
       "parentId": "wrk_userapi",
       "name": "3. Exclusão lógica (DELETE /employees/{id})",
-      "description": "Usa a variável employee_id do ambiente."
+      "description": "Exige Bearer (access_token). Usa a variável employee_id do ambiente. A exclusão também revoga as sessões da conta do funcionário."
     },
     {
       "_id": "req_delete_ok",
@@ -270,7 +452,7 @@
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_delete_404_format",
@@ -283,46 +465,86 @@
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "fld_routes",
       "_type": "request_group",
       "parentId": "wrk_userapi",
-      "name": "4. Rotas e métodos",
-      "description": "404 para rota inexistente; 405 para método não aceito."
+      "name": "4. Rotas, métodos e acesso negado",
+      "description": "401 sem autenticação válida (inclusive em rota inexistente); 403 com troca de senha obrigatória; 404 para rota inexistente e 405 para método não aceito (com Bearer)."
+    },
+    {
+      "_id": "req_401_no_token",
+      "_type": "request",
+      "parentId": "fld_routes",
+      "name": "401 - listagem sem token",
+      "description": "Sem Authorization. Esperado: 401 em Problem Details (Autenticação ausente, inválida ou expirada.) com WWW-Authenticate: Bearer.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_401_invalid_token",
+      "_type": "request",
+      "parentId": "fld_routes",
+      "name": "401 - token inválido",
+      "description": "Bearer que não é um JWT válido (ou expirado, ou de sessão encerrada). Esperado: 401, sem detalhes da biblioteca de JWT.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "token-invalido", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_403_password_change",
+      "_type": "request",
+      "parentId": "fld_routes",
+      "name": "403 - troca de senha obrigatória",
+      "description": "Execute com o access_token de um login em que passwordChangeRequired = true (primeiro login do ADMIN). Esperado: 403 (A troca de senha é obrigatória. Use POST /auth/change-password ou faça logout.).",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_get_405",
       "_type": "request",
       "parentId": "fld_routes",
-      "name": "405 - GET por id (só DELETE nesta fase)",
-      "description": "Esperado: 405, título Método não permitido e cabeçalho Allow: DELETE. O GET por id chega na Fase 3.",
+      "name": "405 - GET por id (só DELETE por enquanto)",
+      "description": "Esperado: 405, título Método não permitido e cabeçalho Allow: DELETE. O GET por id chega na spec 003.",
       "method": "GET",
       "url": "{{ _.base_url }}/employees/{{ _.employee_id }}",
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "req_get_404_route",
       "_type": "request",
       "parentId": "fld_routes",
-      "name": "404 - rota inexistente",
+      "name": "404 - rota inexistente (com Bearer)",
+      "description": "Com Bearer válido. Sem token, a mesma rota responde 401 (negação por padrão).",
       "method": "GET",
       "url": "{{ _.base_url }}/inexistente",
       "body": {},
       "headers": [],
       "parameters": [],
-      "authentication": {}
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "fld_docs",
       "_type": "request_group",
       "parentId": "wrk_userapi",
       "name": "5. Documentação",
-      "description": "Swagger UI no navegador: {{ _.base_url }}/swagger-ui.html"
+      "description": "Público, sem token. Swagger UI no navegador: {{ _.base_url }}/swagger-ui.html (botão Authorize: cole só o access token, sem o prefixo Bearer)."
     },
     {
       "_id": "req_api_docs",

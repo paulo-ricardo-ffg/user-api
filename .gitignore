@@ -10,6 +10,7 @@ HELP.md
 .env.*
 !.env.example
 *.pem
+*.der
 *.key
 *.p12
 *.jks

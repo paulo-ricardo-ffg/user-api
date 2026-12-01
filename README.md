@@ -2,36 +2,39 @@
 
 API REST interna de um banco **fictício** para cadastrar, listar e desativar colaboradores (funcionários). Solução de desafio técnico, feita com DDD, arquitetura hexagonal e desenvolvimento guiado por especificação (SDD).
 
-- **Versão atual:** Fase 2 (spec `docs/sdd/specs/001-cadastro-funcionarios/`).
-- **Atualizado em:** 29/11/2026.
+- **Versão atual:** Fase 3 em andamento: specs `docs/sdd/specs/001-cadastro-funcionarios/` (cadastro) e `docs/sdd/specs/002-contas-autenticacao/` (contas e autenticação).
+- **Atualizado em:** 30/11/2026.
 - Todos os nomes, e-mails e senhas deste documento são **fictícios**.
 
 > [!WARNING]
-> **Esta versão NÃO tem autenticação nem autorização.** Qualquer cliente que alcance a API pode listar (inclusive inativos, com `status=INACTIVE`), cadastrar e desativar funcionários. Autenticação, contas e permissões entram na **Fase 3**.
+> **A API exige autenticação** (login com funcional e senha, `Authorization: Bearer <access token>`), mas **ainda não tem autorização por cargo e departamento**: nesta versão, qualquer conta autenticada e sem troca de senha pendente lista, cadastra e exclui funcionários. As regras de permissão entram na spec `003`.
 >
-> Por isso, nesta fase, o `docker-compose.yml` publica as portas da aplicação e do banco **somente em `127.0.0.1`** (não ficam acessíveis pela rede). Não altere isso para expor a API sem autenticação.
+> Por isso, o `docker-compose.yml` continua publicando as portas da aplicação e do banco **somente em `127.0.0.1`** (não ficam acessíveis pela rede) até o fim da spec `003`. Não altere isso.
 
 ## Sumário
 1. [Tecnologias](#tecnologias)
 2. [Pré-requisitos (Windows)](#pré-requisitos-windows)
-3. [Executar com Docker Compose (clone limpo)](#executar-com-docker-compose-clone-limpo)
-4. [Executar localmente (banco no Docker)](#executar-localmente-banco-no-docker)
-5. [Variáveis de ambiente](#variáveis-de-ambiente)
-6. [Testes e cobertura](#testes-e-cobertura)
-7. [Teste de fumaça](#teste-de-fumaça)
-8. [Swagger UI e OpenAPI](#swagger-ui-e-openapi)
-9. [Exemplos de chamada](#exemplos-de-chamada)
-10. [Diferenças em relação ao enunciado](#diferenças-em-relação-ao-enunciado)
-11. [Arquitetura](#arquitetura)
-12. [Decisões registradas](#decisões-registradas)
-13. [Limitações conhecidas](#limitações-conhecidas)
-14. [Uso de IA](#uso-de-ia)
+3. [Chave do JWT (desenvolvimento)](#chave-do-jwt-desenvolvimento)
+4. [Executar com Docker Compose (clone limpo)](#executar-com-docker-compose-clone-limpo)
+5. [Executar localmente (banco no Docker)](#executar-localmente-banco-no-docker)
+6. [Variáveis de ambiente](#variáveis-de-ambiente)
+7. [Autenticação](#autenticação)
+8. [Testes e cobertura](#testes-e-cobertura)
+9. [Teste de fumaça](#teste-de-fumaça)
+10. [Swagger UI e OpenAPI](#swagger-ui-e-openapi)
+11. [Exemplos de chamada](#exemplos-de-chamada)
+12. [Diferenças em relação ao enunciado](#diferenças-em-relação-ao-enunciado)
+13. [Arquitetura](#arquitetura)
+14. [Decisões registradas](#decisões-registradas)
+15. [Limitações conhecidas](#limitações-conhecidas)
+16. [Uso de IA](#uso-de-ia)
 
 ## Tecnologias
 | Item | Versão | Onde está definido |
 |---|---|---|
 | Java | 21 | `pom.xml` (`java.version`), `Dockerfile` (`eclipse-temurin:21-*`) |
 | Spring Boot | 3.5.16 | `pom.xml` (parent); ver [ADR 0001](docs/adr/0001-spring-boot-3-5-16.md) |
+| Spring Security (resource server, JWT) | versão gerenciada pelo Boot | `pom.xml` |
 | PostgreSQL | 17 (`postgres:17-alpine`) | `docker-compose.yml` |
 | Flyway | versão gerenciada pelo Boot | `pom.xml` |
 | springdoc-openapi (Swagger UI) | 2.8.17 | `pom.xml` |
@@ -47,6 +50,45 @@ API REST interna de um banco **fictício** para cadastrar, listar e desativar co
 - Não é preciso instalar o Maven: o projeto usa o Maven Wrapper (`.\mvnw.cmd`).
 - Os comandos abaixo foram escritos para o **Windows PowerShell 5.1**. Use `curl.exe` (e não `curl`, que no PowerShell 5.1 é um apelido de `Invoke-WebRequest`).
 
+## Chave do JWT (desenvolvimento)
+A aplicação assina os access tokens com **RS256** e lê a **chave privada RSA** da variável `APP_SECURITY_JWT_PRIVATE_KEY`: formato **PKCS#8 em base64, numa única linha** (o formato PEM completo também é aceito, mas é frágil no `.env`). O mínimo é 2048 bits; use 3072. A chave pública é derivada da privada, não há segunda variável. Sem a chave, nem o Compose nem a aplicação sobem.
+
+**Nenhuma chave vem no repositório.** Gere a sua, guarde-a **fora da pasta do projeto** e nunca a versione (o `.gitignore` ignora `.env`, `*.pem` e `*.der`, mas o mais seguro é não criar esses arquivos dentro do projeto).
+
+**Opção A: OpenSSL.** O Git for Windows traz o `openssl.exe` (normalmente em `C:\Program Files\Git\usr\bin\`; o caminho depende da instalação):
+
+```powershell
+# Pasta fora do repositório
+New-Item -ItemType Directory -Force "$env:USERPROFILE\userapi-keys" | Out-Null
+& 'C:\Program Files\Git\usr\bin\openssl.exe' genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -outform DER -out "$env:USERPROFILE\userapi-keys\jwt-private.der"
+
+# Valor da variável: PKCS#8 (DER) em base64, numa linha
+$key = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\userapi-keys\jwt-private.der"))
+```
+
+**Opção B: só PowerShell 5.1** (sem OpenSSL; a chave é gerada em memória e não grava arquivo):
+
+```powershell
+$p = New-Object System.Security.Cryptography.CngKeyCreationParameters
+$p.ExportPolicy = [System.Security.Cryptography.CngExportPolicies]::AllowPlaintextExport
+$p.Parameters.Add((New-Object System.Security.Cryptography.CngProperty('Length', [BitConverter]::GetBytes(3072), [System.Security.Cryptography.CngPropertyOptions]::None)))
+# [NullString]::Value cria uma chave efêmera (com $null, o PowerShell passaria "" e a chave ficaria salva no perfil do Windows)
+$k = [System.Security.Cryptography.CngKey]::Create([System.Security.Cryptography.CngAlgorithm]::Rsa, [NullString]::Value, $p)
+$key = [Convert]::ToBase64String($k.Export([System.Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob))
+$k.Dispose()
+```
+
+**Onde colocar:** no `.env` (Compose) ou numa variável da sessão (execução local). Para gravar `$key` no `.env` sem exibi-la na tela:
+
+```powershell
+# Executar na pasta do projeto, depois de criar o .env (ver a próxima seção)
+$lines = Get-Content .env -Encoding UTF8 | ForEach-Object {
+  if ($_ -like 'APP_SECURITY_JWT_PRIVATE_KEY=*') { "APP_SECURITY_JWT_PRIVATE_KEY=$key" } else { $_ }
+}
+[IO.File]::WriteAllLines((Join-Path (Get-Location) '.env'), $lines)   # UTF-8 sem BOM
+Remove-Variable key
+```
+
 ## Executar com Docker Compose (clone limpo)
 Sobe o PostgreSQL e a aplicação. O build da imagem é feito em dois estágios (JDK para compilar, JRE para executar) e a aplicação roda com um usuário sem root (`app`).
 
@@ -57,19 +99,30 @@ cd user-api
 # 1. Crie o .env a partir do modelo (o .env é ignorado pelo Git)
 Copy-Item .env.example .env
 
-# 2. Abra o .env e troque os marcadores <defina-um-usuario> e <defina-uma-senha>
-#    por valores fictícios seus (por exemplo, usuário userapi_local).
+# 2. Gere a chave do JWT e grave-a no .env (seção "Chave do JWT")
+
+# 3. Abra o .env e troque os outros marcadores por valores fictícios seus:
+#    POSTGRES_USER, POSTGRES_PASSWORD e APP_SECURITY_ADMIN_INITIAL_PASSWORD
+#    (senha inicial do primeiro ADMIN: 12 a 64 caracteres, até 72 bytes em UTF-8).
 notepad .env
 
-# 3. Suba tudo
+# 4. Suba tudo
 docker compose up --build
 ```
 
-- O Compose para com erro se `POSTGRES_USER` ou `POSTGRES_PASSWORD` não estiverem definidos (`${VAR:?...}` no `docker-compose.yml`).
+- O Compose para com erro se `POSTGRES_USER`, `POSTGRES_PASSWORD` ou `APP_SECURITY_JWT_PRIVATE_KEY` não estiverem definidos (`${VAR:?...}` no `docker-compose.yml`).
 - A aplicação só sobe depois que o banco passa no healthcheck (`pg_isready`).
-- Na primeira subida, o Flyway cria as tabelas e os 4 departamentos (`src/main/resources/db/migration/V1__create_departments_and_employees.sql`); o Hibernate apenas valida o schema (`ddl-auto: validate`).
+- Na primeira subida, o Flyway cria as tabelas (`V1` funcionários e departamentos, `V2` e `V3` contas e sessões, em `src/main/resources/db/migration/`); o Hibernate apenas valida o schema (`ddl-auto: validate`).
+- **Primeiro ADMIN:** se não houver conta `ADMIN` no banco, a aplicação cria uma, com funcional aleatória de 9 dígitos e a senha de `APP_SECURITY_ADMIN_INITIAL_PASSWORD`, com troca de senha obrigatória. A funcional aparece **só no log** (a senha nunca é registrada):
+
+  ```powershell
+  docker compose logs app | Select-String "Primeiro ADMIN criado"
+  # ... Primeiro ADMIN criado. Funcional: 123456789. Faça login com a senha inicial e troque a senha.
+  ```
+
+  Se a variável estiver vazia ou fora das regras e não houver `ADMIN`, a aplicação **não sobe** e o log diz qual regra falhou (sem mostrar o valor). Depois que o `ADMIN` existe, a variável deixa de ser exigida e mudá-la não altera a senha dele.
 - Endereço da API: `http://localhost:8080` (ou a porta definida em `APP_PORT`).
-- Para parar: `Ctrl+C` e depois `docker compose down`. O comando `docker compose down` **sem** `-v` preserva o volume `db-data` com os dados. Usar `-v` apaga o volume e todos os dados.
+- Para parar: `Ctrl+C` e depois `docker compose down`. O comando `docker compose down` **sem** `-v` preserva o volume `db-data` com os dados. Usar `-v` apaga o volume e todos os dados (inclusive a conta `ADMIN`).
 
 ## Executar localmente (banco no Docker)
 Útil para desenvolver: só o PostgreSQL roda no Docker e a aplicação roda no seu JDK.
@@ -78,10 +131,16 @@ docker compose up --build
 # 1. Suba apenas o banco (precisa do .env preenchido, como na seção anterior)
 docker compose up -d db
 
-# 2. Na mesma sessão do PowerShell, informe as credenciais do banco para a aplicação.
+# 2. Na mesma sessão do PowerShell, informe as variáveis da aplicação.
 #    Use os MESMOS valores fictícios que você colocou em POSTGRES_USER e POSTGRES_PASSWORD no .env.
 $env:DB_USERNAME = 'userapi_local'
 $env:DB_PASSWORD = 'local-fake-pass-123'
+
+#    Chave do JWT: gere $key como na seção "Chave do JWT" e copie para a variável da sessão
+$env:APP_SECURITY_JWT_PRIVATE_KEY = $key
+
+#    Senha inicial do primeiro ADMIN (só é exigida enquanto não houver ADMIN no banco); digitada sem eco
+$env:APP_SECURITY_ADMIN_INITIAL_PASSWORD = (Get-Credential -UserName 'admin' -Message 'Senha inicial do ADMIN (12 a 64 caracteres)').GetNetworkCredential().Password
 
 # Opcional: só se você mudou DB_HOST_PORT ou POSTGRES_DB no .env
 # $env:DB_URL = 'jdbc:postgresql://localhost:5432/user_api'
@@ -99,9 +158,10 @@ java -jar target\user-api-0.0.1-SNAPSHOT.jar
 
 - O `package` roda os testes unitários, web e ArchUnit (sem Docker). Os testes de integração (`*IT`) só rodam no `verify`.
 - Sem `DB_URL`, a aplicação usa `jdbc:postgresql://localhost:5432/user_api` (padrão do `application.yaml`), que corresponde ao banco do Compose com os valores padrão do `.env.example`.
+- As variáveis `$env:` valem só para a sessão atual do PowerShell; feche a sessão quando terminar.
 
 ## Variáveis de ambiente
-Nenhuma senha tem valor padrão no código. O `.env.example` contém apenas marcadores.
+Nenhuma senha nem chave tem valor padrão no código. O `.env.example` contém apenas marcadores.
 
 **Lidas pelo Docker Compose** (arquivo `.env` ou variáveis da sessão):
 
@@ -111,8 +171,19 @@ Nenhuma senha tem valor padrão no código. O `.env.example` contém apenas marc
 | `POSTGRES_PASSWORD` | sim | — | Senha do banco; repassada à aplicação como `DB_PASSWORD` |
 | `POSTGRES_DB` | não | `user_api` | Nome do banco; usado para montar o `DB_URL` da aplicação |
 | `APP_EMPLOYEE_EMAIL_DOMAIN` | não | `itau-unibanco.com.br` | Domínio de e-mail aceito no cadastro |
-| `APP_PORT` | não | `8080` | Porta da aplicação no host (sempre em `127.0.0.1` nesta fase) |
+| `APP_SECURITY_JWT_PRIVATE_KEY` | sim | — | Chave privada RSA (≥ 2048 bits) em PKCS#8 base64 numa linha; repassada à aplicação |
+| `APP_SECURITY_JWT_ISSUER` | não | `user-api` | Emissor (`iss`) dos tokens; repassado à aplicação |
+| `APP_SECURITY_ADMIN_INITIAL_PASSWORD` | só sem `ADMIN` no banco | vazio | Senha inicial do primeiro `ADMIN`; repassada à aplicação |
+| `APP_PORT` | não | `8080` | Porta da aplicação no host (sempre em `127.0.0.1` até a spec 003) |
 | `DB_HOST_PORT` | não | `5432` | Porta do banco no host (sempre em `127.0.0.1`) |
+
+Marcadores do `.env.example` para as variáveis novas:
+
+```
+APP_SECURITY_JWT_PRIVATE_KEY=<cole-aqui-a-chave-privada-rsa-pkcs8-em-base64>
+APP_SECURITY_JWT_ISSUER=user-api
+APP_SECURITY_ADMIN_INITIAL_PASSWORD=<defina-uma-senha-de-12-a-64-caracteres>
+```
 
 **Lidas pela aplicação** (`src/main/resources/application.yaml`). No Compose elas já são preenchidas a partir das variáveis acima; defina-as você mesmo apenas na execução local:
 
@@ -122,6 +193,38 @@ Nenhuma senha tem valor padrão no código. O `.env.example` contém apenas marc
 | `DB_USERNAME` | sim | — | `spring.datasource.username` |
 | `DB_PASSWORD` | sim | — | `spring.datasource.password` |
 | `APP_EMPLOYEE_EMAIL_DOMAIN` | não | `itau-unibanco.com.br` | `app.employee.email-domain` |
+| `APP_SECURITY_JWT_PRIVATE_KEY` | sim | — | `app.security.jwt.private-key` |
+| `APP_SECURITY_JWT_ISSUER` | não | `user-api` | `app.security.jwt.issuer` |
+| `APP_SECURITY_ADMIN_INITIAL_PASSWORD` | só sem `ADMIN` no banco | vazio | `app.security.admin.initial-password` |
+
+## Autenticação
+| Rota | Acesso | O que faz |
+|---|---|---|
+| `POST /auth/login` | pública | `{"id": "<funcional>", "password": "..."}` → 200 com os tokens |
+| `POST /auth/refresh` | pública | `{"refreshToken": "..."}` → 200 com tokens novos (o refresh anterior deixa de valer) |
+| `POST /auth/logout` | Bearer | Encerra a sessão → 204 |
+| `POST /auth/change-password` | Bearer | `{"currentPassword": "...", "newPassword": "..."}` → 204; encerra **todas** as sessões da conta |
+| `/employees` | Bearer | Rotas da spec 001 |
+| Swagger UI e `/v3/api-docs` | públicas | Documentação |
+
+Resposta do login e do refresh (com `Cache-Control: no-store`, sem cookies):
+
+```json
+{ "accessToken": "eyJ...", "tokenType": "Bearer", "expiresIn": 900, "refreshToken": "q3Yp...", "sessionExpiresAt": "2026-11-30T14:00:00Z", "passwordChangeRequired": false }
+```
+
+Regras:
+- **Access token:** JWT RS256, vale até 15 minutos (`expiresIn`, em segundos), nunca além do fim da sessão. Vai no cabeçalho `Authorization: Bearer <accessToken>`.
+- **Refresh token:** opaco e rotativo; cada uso devolve um par novo. **Reutilizar** um refresh já trocado encerra a sessão inteira (401 a partir daí).
+- **Sessão:** termina 4 horas após o login (`sessionExpiresAt`); o refresh não estende esse prazo.
+- A cada requisição, a API confere no banco se a sessão continua válida: logout, troca de senha, reutilização de refresh, bloqueio e exclusão do funcionário derrubam os tokens já emitidos na hora.
+- **Troca obrigatória:** com `passwordChangeRequired = true` (primeiro login do `ADMIN`), só `POST /auth/change-password` e `POST /auth/logout` funcionam; `/employees` e o refresh respondem **403**. Depois da troca, faça login de novo.
+- **Senhas:** de 12 a 64 caracteres, até 72 bytes em UTF-8, diferente da atual; armazenadas com BCrypt.
+- **Bloqueio:** 5 erros de senha seguidos (no login ou na senha atual da troca) bloqueiam a conta por 15 minutos e encerram as sessões dela. O 401 do login é sempre o mesmo, sem dizer se a funcional existe, se a conta está bloqueada ou se a senha está errada.
+- **Quem consegue logar nesta versão:** só o `ADMIN`. As contas criadas no cadastro de funcionários nascem sem senha; a senha temporária e a redefinição chegam na spec 003.
+- Erros em Problem Details (`application/problem+json`), em português. Sem token ou com token inválido, expirado ou de sessão encerrada: **401** com `WWW-Authenticate: Bearer`. Rota inexistente sem token também dá 401 (negação por padrão).
+
+Por que os tokens vão no corpo e não em cookies: [ADR 0002](docs/adr/0002-tokens-no-corpo-da-resposta.md) (cookies e CORS serão decididos com o frontend).
 
 ## Testes e cobertura
 ```powershell
@@ -135,6 +238,8 @@ Nenhuma senha tem valor padrão no código. O `.env.example` contém apenas marc
 ```
 
 - Os testes unitários não sobem o Spring.
+- Os testes geram as próprias chaves RSA em memória; nenhuma chave fica gravada no repositório.
+- Os testes de tempo (expiração do access token, sessão de 4 horas, bloqueio de 15 minutos) usam relógio controlável, sem `sleep`.
 - O ArchUnit (`src/test/java/com/user/userapi/ArchitectureTest.java`) verifica as regras de camadas no build.
 - Os testes de integração usam a mesma linha do PostgreSQL do Compose (17).
 - **Relatório de cobertura:** depois do `.\mvnw.cmd verify`, abra `target\site\jacoco\index.html`:
@@ -146,11 +251,15 @@ Nenhuma senha tem valor padrão no código. O `.env.example` contém apenas marc
   Nesta fase a cobertura é medida e informada, mas **não bloqueia** o build. A meta mínima (verificação do JaCoCo) entra na Fase 4.
 
 ## Teste de fumaça
-O script `scripts/smoke-test.ps1` sobe a aplicação completa com o Docker Compose, executa chamadas reais (cadastro, 45 registros, paginação, filtros, ordenação, exclusão lógica, e-mail duplicado e cadastros simultâneos, OpenAPI, 404 e 405), confere o banco com `psql`, verifica que o container não roda como root, que as portas estão só em `127.0.0.1` e que os logs não contêm e-mails nem a senha.
+O script `scripts/smoke-test.ps1` sobe a aplicação completa com o Docker Compose e executa chamadas reais:
+- **Autenticação (spec 002):** lê no log a funcional do primeiro `ADMIN`; confere 401 sem token; faz login com a senha inicial; confere o 403 da troca obrigatória (em `/employees` e no refresh); troca a senha; confere que o token antigo e a senha antiga deixam de valer; faz login de novo; usa **Bearer em todas as chamadas de `/employees`**; testa refresh, reutilização do refresh e logout; confere `Cache-Control: no-store` e a ausência de `Set-Cookie`.
+- **Cadastro (spec 001):** cadastro, 45 registros, paginação, filtros, ordenação, exclusão lógica, e-mail duplicado e cadastros simultâneos, OpenAPI (inclusive rotas `/auth` e esquema Bearer), 404, 405 e o 400 de URL com `;`.
+- Confere o banco com `psql`, que o container não roda como root, que as portas estão só em `127.0.0.1` e que os logs não contêm e-mails, senhas, tokens, a chave nem hashes BCrypt.
 
 Requisitos e comportamento:
 - Exige o **Docker Desktop** em execução.
 - Exige `POSTGRES_USER` e `POSTGRES_PASSWORD` **no ambiente da sessão** (o script não lê nem cria o `.env`). Sem elas, termina com código 2.
+- **Chave do JWT e senhas do ADMIN:** o script gera uma chave RSA de 3072 bits **só em memória** e senhas aleatórias a cada execução, sem gravar arquivo e sem exibir os valores. No fim, as variáveis da sessão voltam ao que eram antes.
 - Exige um ambiente do zero: se o volume `<projeto>_db-data` já existir, o script para sem alterar nada. Use outro `-ProjectName` a cada execução.
 - No fim, executa `docker compose -p <projeto> down` **sem** `-v` (o volume é preservado), a menos que você passe `-KeepRunning`.
 - Código de saída: `0` sem falhas, `1` com falhas.
@@ -170,16 +279,62 @@ Parâmetros: `-ProjectName` (padrão `userapi-smoke`), `-StartupTimeoutSeconds` 
 Se a política de execução do PowerShell bloquear o script, rode-o só nesta execução com `powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1 -ProjectName userapi-smoke-exemplo` (não altera a configuração do sistema).
 
 ## Swagger UI e OpenAPI
-Com a aplicação no ar (porta padrão 8080):
+Com a aplicação no ar (porta padrão 8080), sem token:
 - **Swagger UI:** <http://localhost:8080/swagger-ui.html>
 - **OpenAPI (JSON):** <http://localhost:8080/v3/api-docs>
 
-A descrição da API no Swagger também avisa que esta versão não tem segurança.
+Para chamar `/employees` pelo Swagger UI:
+1. Em `POST /auth/login`, clique em **Try it out**, informe a funcional e a senha e execute.
+2. Copie o valor de `accessToken` da resposta.
+3. Clique em **Authorize** (esquema `bearerAuth`), cole **só o token** (sem a palavra `Bearer`) e confirme.
+4. As rotas de `/employees`, `POST /auth/logout` e `POST /auth/change-password` passam a enviar `Authorization: Bearer <token>`. Quando o token expirar (15 minutos), use `POST /auth/refresh` e repita o passo 3.
 
 ## Exemplos de chamada
 Exemplos para o PowerShell 5.1, com a aplicação em `http://localhost:8080` e o domínio de e-mail padrão.
 
-**Coleção do Insomnia:** `docs/api/user-api.insomnia.json` (formato Insomnia JSON v4, aceito na importação pelas versões atuais) traz todas as requisições desta fase, organizadas em pastas, com os casos de sucesso e de erro. Depois de importar, ajuste no ambiente `base_url` (padrão `http://localhost:8080`; há um subambiente para a porta 18080) e `employee_id` (copie o `id` devolvido pelo cadastro). O cadastro usa um e-mail fixo: na segunda execução a resposta é 409, que é o comportamento esperado.
+**Coleção do Insomnia:** `docs/api/user-api.insomnia.json` (formato Insomnia JSON v4) traz todas as requisições, organizadas em pastas, com os casos de sucesso e de erro: a pasta `0. Autenticação (/auth)` (login, refresh, logout e troca de senha, com 400, 401 e 403) e as pastas de `/employees`, todas com Bearer `{{ _.access_token }}`, além de exemplos de 401 (sem token, token inválido) e 403 (troca obrigatória). O ambiente traz **só marcadores**: depois de importar, preencha `admin_id` (funcional do log), `admin_password`, `new_password` e, após cada login ou refresh, `access_token` e `refresh_token`; ajuste `base_url` (há um subambiente para a porta 18080) e `employee_id` (copie o `id` devolvido pelo cadastro). O cadastro usa um e-mail fixo: na segunda execução a resposta é 409, que é o comportamento esperado.
+
+### Fluxo de autenticação (login → Bearer → refresh → logout)
+```powershell
+$base = 'http://localhost:8080'
+
+# 1. Login. A janela pede a funcional (do log) e a senha, sem exibi-la nem gravá-la no histórico.
+$cred = Get-Credential -UserName '123456789' -Message 'Funcional e senha'
+$body = @{ id = $cred.GetNetworkCredential().UserName; password = $cred.GetNetworkCredential().Password } | ConvertTo-Json
+$login = Invoke-RestMethod -Method Post -Uri "$base/auth/login" `
+  -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
+$login.passwordChangeRequired   # True no primeiro login do ADMIN
+$login.expiresIn                # segundos até o access token expirar (máx. 900)
+
+# 2. Primeiro login do ADMIN: troque a senha (encerra todas as sessões da conta)
+$nova = Get-Credential -UserName 'nova-senha' -Message 'Nova senha (12 a 64 caracteres)'
+$body = @{ currentPassword = $cred.GetNetworkCredential().Password; newPassword = $nova.GetNetworkCredential().Password } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$base/auth/change-password" -Headers @{ Authorization = "Bearer $($login.accessToken)" } `
+  -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
+
+#    Login de novo, agora com a nova senha
+$body = @{ id = $cred.GetNetworkCredential().UserName; password = $nova.GetNetworkCredential().Password } | ConvertTo-Json
+$login = Invoke-RestMethod -Method Post -Uri "$base/auth/login" `
+  -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
+
+# 3. Chamada com Bearer
+$headers = @{ Authorization = "Bearer $($login.accessToken)" }
+Invoke-RestMethod -Uri "$base/employees" -Headers $headers
+curl.exe -i -H "Authorization: Bearer $($login.accessToken)" "$base/employees"
+
+# 4. Refresh (antes de o access token expirar ou depois): devolve um par novo; o refresh antigo deixa de valer
+$body = @{ refreshToken = $login.refreshToken } | ConvertTo-Json
+$login = Invoke-RestMethod -Method Post -Uri "$base/auth/refresh" -ContentType 'application/json' -Body $body
+$headers = @{ Authorization = "Bearer $($login.accessToken)" }
+
+# 5. Logout (esperado: 204). Depois dele, o mesmo token recebe 401.
+curl.exe -i -X POST -H "Authorization: Bearer $($login.accessToken)" "$base/auth/logout"
+curl.exe -i -H "Authorization: Bearer $($login.accessToken)" "$base/employees"
+```
+
+- Os exemplos seguintes usam `$base` e `$headers` (Bearer) do fluxo acima. Se o access token expirar (401), faça o refresh (passo 4) e atualize `$headers`.
+- Com `curl.exe`, para enviar um corpo JSON sem brigar com as aspas do PowerShell 5.1, passe o corpo pela entrada padrão: `@{ refreshToken = $login.refreshToken } | ConvertTo-Json -Compress | curl.exe -s -X POST -H "Content-Type: application/json" --data-binary '@-' "$base/auth/refresh"`.
+- Não cole tokens em arquivos versionados, issues ou logs.
 
 ### Regras de entrada
 | Campo | Regra |
@@ -200,7 +355,7 @@ $body = @{
 } | ConvertTo-Json
 
 # Bytes em UTF-8: evita problemas de acentuação no PowerShell 5.1
-$resp = Invoke-WebRequest -UseBasicParsing -Method Post -Uri 'http://localhost:8080/employees' `
+$resp = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/employees" -Headers $headers `
   -ContentType 'application/json; charset=utf-8' `
   -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
 
@@ -216,7 +371,7 @@ Resposta esperada (o `id` varia):
 { "id": "123456789", "name": "Ana Souza", "email": "ana.souza@itau-unibanco.com.br", "department": "Tecnologia", "role": "TEAM_MEMBER", "status": "ACTIVE" }
 ```
 
-Se preferir só o corpo, use `Invoke-RestMethod` com os mesmos parâmetros (sem `-UseBasicParsing`).
+O cadastro também cria a conta de acesso do funcionário, com a mesma funcional e **sem senha** (o login dele só será possível a partir da spec 003). Se preferir só o corpo, use `Invoke-RestMethod` com os mesmos parâmetros (sem `-UseBasicParsing`).
 
 ### GET /employees (listar, com filtros e paginação)
 Parâmetros (todos opcionais):
@@ -240,10 +395,10 @@ Cabeçalhos da resposta:
 
 ```powershell
 # Corpo como objetos do PowerShell
-Invoke-RestMethod -Uri 'http://localhost:8080/employees?name=sou&role=TEAM_MEMBER'
+Invoke-RestMethod -Uri "$base/employees?name=sou&role=TEAM_MEMBER" -Headers $headers
 
 # Corpo e cabeçalhos de paginação
-$r = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8080/employees?department=Tecnologia&page=0&size=2'
+$r = Invoke-WebRequest -UseBasicParsing -Uri "$base/employees?department=Tecnologia&page=0&size=2" -Headers $headers
 $r.Headers['X-Total-Count']
 $r.Headers['X-Page']
 $r.Headers['X-Page-Size']
@@ -251,10 +406,10 @@ $r.Headers['Link']
 $r.Content | ConvertFrom-Json
 
 # Consulta com curl.exe (-i mostra os cabeçalhos). Espaço no valor vira %20.
-curl.exe -i "http://localhost:8080/employees?department=Recursos%20Humanos&page=0&size=2"
+curl.exe -i -H "Authorization: Bearer $($login.accessToken)" "$base/employees?department=Recursos%20Humanos&page=0&size=2"
 
 # Inativos
-curl.exe -i "http://localhost:8080/employees?status=INACTIVE"
+curl.exe -i -H "Authorization: Bearer $($login.accessToken)" "$base/employees?status=INACTIVE"
 ```
 
 Exemplo de cabeçalho `Link` para 45 registros, `page=1&size=20`:
@@ -264,14 +419,14 @@ Exemplo de cabeçalho `Link` para 45 registros, `page=1&size=20`:
 ```
 
 ### DELETE /employees/{id} (exclusão lógica)
-A situação passa a `INACTIVE`; o registro **não** é apagado do banco e a funcional nunca é reutilizada.
+A situação passa a `INACTIVE`; o registro **não** é apagado do banco e a funcional nunca é reutilizada. As sessões da conta do funcionário são encerradas na hora.
 
 ```powershell
 # Usa o id do cadastro acima
-Invoke-RestMethod -Method Delete -Uri "http://localhost:8080/employees/$($employee.id)"
+Invoke-RestMethod -Method Delete -Uri "$base/employees/$($employee.id)" -Headers $headers
 
 # Com curl.exe (esperado: 204 sem corpo); troque pelo id real
-curl.exe -i -X DELETE "http://localhost:8080/employees/123456789"
+curl.exe -i -X DELETE -H "Authorization: Bearer $($login.accessToken)" "$base/employees/123456789"
 ```
 
 Respostas: `204` desativado; `404` funcional inexistente, já inativa ou com formato inválido; `409` alteração simultânea do mesmo registro.
@@ -281,29 +436,34 @@ Todos os erros seguem Problem Details (`Content-Type: application/problem+json`)
 
 | Status | Quando |
 |---|---|
-| 400 | Validação, JSON malformado, campo não permitido, parâmetro inválido |
-| 404 | Funcionário inexistente ou inativo no DELETE; rota inexistente |
+| 400 | Validação, JSON malformado, campo não permitido, parâmetro inválido, URL com trechos não permitidos (por exemplo `;`) |
+| 401 | Sem token, token inválido, expirado ou de sessão encerrada; login com funcional ou senha inválidos; refresh inválido |
+| 403 | Troca de senha obrigatória pendente (em `/employees` e no refresh) |
+| 404 | Funcionário inexistente ou inativo no DELETE; rota inexistente (com token válido) |
 | 405 | Método não aceito pela rota (por exemplo, `GET /employees/{id}`), com cabeçalho `Allow` |
 | 409 | E-mail já cadastrado; alteração simultânea |
 | 500 | Erro interno, com mensagem genérica |
 
 ```powershell
-# 400: size acima de 100
-curl.exe -i "http://localhost:8080/employees?size=101"
+# 401: sem token
+curl.exe -i "$base/employees"
 
-# 405: GET por id ainda não existe nesta fase (Allow: DELETE)
-curl.exe -i "http://localhost:8080/employees/123456789"
+# 400: size acima de 100
+curl.exe -i -H "Authorization: Bearer $($login.accessToken)" "$base/employees?size=101"
+
+# 405: GET por id ainda não existe (Allow: DELETE)
+curl.exe -i -H "Authorization: Bearer $($login.accessToken)" "$base/employees/123456789"
 ```
 
-No PowerShell 5.1, `Invoke-RestMethod` e `Invoke-WebRequest` lançam exceção em respostas 4xx e 5xx; para ver o corpo do erro, prefira `curl.exe -i`.
+No PowerShell 5.1, `Invoke-RestMethod` e `Invoke-WebRequest` lançam exceção em respostas 4xx e 5xx; o corpo do erro fica em `$_.ErrorDetails.Message` dentro do `catch` (nos 401/403 da camada de segurança, o stream da resposta chega vazio ao PowerShell). Para ver status, cabeçalhos e corpo de uma vez, prefira `curl.exe -i`.
 
 ## Diferenças em relação ao enunciado
+- **Autenticação obrigatória:** o `curl` do enunciado chama a API sem autenticação. Aqui, todas as rotas de `/employees` exigem `Authorization: Bearer <access token>`, obtido em `POST /auth/login` (ver [Autenticação](#autenticação)). O mesmo `curl` do enunciado, sem o cabeçalho, recebe **401**. Equivalente com token: `curl.exe -i -H "Authorization: Bearer $($login.accessToken)" "$base/employees"`.
 - **Campos extras na resposta:** o exemplo do enunciado traz `name`, `email` e `department`. A resposta desta API continua sendo um **array**, mas cada item também tem `id` (funcional de 9 dígitos), `role` e `status`.
 - **Domínio do e-mail:** o exemplo do enunciado usa outro domínio. Aqui o domínio é **configurável** (`APP_EMPLOYEE_EMAIL_DOMAIN`, padrão `itau-unibanco.com.br`) e a comparação é exata.
 - **Paginação:** a listagem é paginada (`page` a partir de 0, `size` de 1 a 100, padrão 20). Para manter o corpo como array, os metadados vão nos cabeçalhos `X-Total-Count`, `X-Page`, `X-Page-Size` e `Link`.
 - **Exclusão lógica:** o `DELETE` não apaga o registro; ele passa a `INACTIVE`. A listagem mostra só ativos, a menos que se peça `status=INACTIVE`.
-- **`Location` do POST:** aponta para `/employees/{id}`. O `GET /employees/{id}` só existe a partir da Fase 3; até lá, essa rota aceita apenas `DELETE` e um `GET` nela responde **405 Método não permitido**, com `Allow: DELETE`.
-- **Autenticação:** nesta versão, como no exemplo do enunciado, as chamadas não usam autenticação. A partir da Fase 3 a API passará a exigir autenticação, e os exemplos deste README serão atualizados.
+- **`Location` do POST:** aponta para `/employees/{id}`. O `GET /employees/{id}` só existe a partir da spec 003; até lá, essa rota aceita apenas `DELETE` e um `GET` nela responde **405 Método não permitido**, com `Allow: DELETE`.
 
 ## Arquitetura
 Arquitetura hexagonal (portas e adaptadores) com DDD, em um único módulo Maven. Pacote base: `com.user.userapi`.
@@ -311,38 +471,49 @@ Arquitetura hexagonal (portas e adaptadores) com DDD, em um único módulo Maven
 | Pacote | Responsabilidade |
 |---|---|
 | `domain.employee` | Java puro: agregado `Employee` (com métodos de intenção, como `deactivate`, sem setters genéricos), objetos de valor (`EmployeeId`, `Email`, `Department`), enums `Role` e `EmployeeStatus`, exceções de domínio |
-| `application.employee` | Casos de uso (`port.in`), portas de saída (`port.out`: repositórios e gerador de funcional) e serviços (`service`). Depende só de `domain`, sem anotações do Spring |
-| `adapter.in.web` | `EmployeeController`, DTOs, validadores (`@CorporateEmail`, `@KnownDepartment`), cabeçalhos de paginação e `ApiExceptionHandler` (Problem Details) |
-| `adapter.out.persistence` | Entidades JPA, repositórios Spring Data, mapeador e adaptadores que implementam as portas de saída |
-| `infrastructure` | Configuração: criação dos beans dos casos de uso, `Clock`, gerador de funcional (`SecureRandom`), propriedades e OpenAPI |
+| `domain.account` | Java puro: agregados `Account` (senha, troca obrigatória, tentativas, bloqueio) e `Session` (prazo de 4 horas, rotação e revogação do refresh), `PasswordPolicy` e objetos de valor |
+| `application.employee`, `application.account` | Casos de uso (`port.in`), portas de saída (`port.out`: repositórios, gerador de funcional, hash de senha, emissor de token) e serviços (`service`). Dependem só de `domain`, sem anotações do Spring |
+| `adapter.in.web` | Controllers (`EmployeeController`, `AuthController`), DTOs, validadores, cabeçalhos de paginação e `ApiExceptionHandler` (Problem Details) |
+| `adapter.in.web.security` | Integração com o Spring Security: conversão do JWT no usuário autenticado (lido do banco a cada requisição), respostas 401/403/400 em Problem Details |
+| `adapter.out.persistence` | Entidades JPA, repositórios Spring Data, mapeadores e adaptadores que implementam as portas de saída |
+| `adapter.out.security` | BCrypt, gerador de refresh token e emissor de JWT |
+| `infrastructure` | Configuração: beans dos casos de uso, cadeia de segurança, chave e JWT, `Clock`, criação do primeiro `ADMIN`, propriedades e OpenAPI |
 
 As regras de dependência (por exemplo, `domain` sem Spring, JPA, Servlet, Jackson e Bean Validation; `application` só com `domain`) são verificadas pelo ArchUnit no build.
 
 Fluxo de um `POST /employees`:
 
 ```
-HTTP -> EmployeeController (adapter.in.web)
+HTTP -> cadeia do Spring Security
+          | Bearer JWT (RS256): assinatura, emissor e expiração; sessão e conta conferidas no banco
+          v
+        EmployeeController (adapter.in.web)
           | Bean Validation no DTO: todos os erros de campo num único 400
           v
         RegisterEmployeeUseCase (porta de entrada) -> RegisterEmployeeService (application)
           | verifica departamento e e-mail duplicado; gera a funcional (até 10 tentativas)
-          | Employee.register(...) aplica as invariantes (domain)
+          | Employee.register(...) aplica as invariantes (domain); cria a conta sem senha
           v
-        EmployeeRepository (porta de saída) -> EmployeePersistenceAdapter (adapter.out.persistence)
+        EmployeeRepository / AccountRepository (portas de saída) -> adaptadores de persistência
           | JPA -> PostgreSQL (restrições únicas e versão para concorrência otimista)
           v
         201 + Location + corpo JSON
-Erros em qualquer ponto -> ApiExceptionHandler -> application/problem+json
+Erros em qualquer ponto -> ApiExceptionHandler ou tratadores de segurança -> application/problem+json
 ```
 
 ## Decisões registradas
 - **Spring Boot 3.5.16** ([ADR 0001](docs/adr/0001-spring-boot-3-5-16.md)): o desafio exige Spring Boot 3.x, e a 3.5.16 é a versão mais recente dessa linha. Risco: o suporte open source da linha 3.5 terminou em 30/06/2026, então novas falhas de segurança podem ficar sem correção open source. O ADR descreve o caminho de migração para a 4.x, que fica concentrado nos adaptadores e na infraestrutura.
+- **Tokens no corpo da resposta, sem cookies nem CORS** ([ADR 0002](docs/adr/0002-tokens-no-corpo-da-resposta.md)): login e refresh devolvem os tokens no JSON; o access token vai no cabeçalho `Authorization`. Cookies, CORS e o armazenamento dos tokens no cliente serão decididos com o frontend.
 - **PostgreSQL 17:** o Flyway incluído no Spring Boot 3.5.16 suporta o PostgreSQL até a versão 17; por isso o Compose e os testes de integração usam `postgres:17-alpine`.
-- Specs, design e tarefas: `docs/sdd/specs/001-cadastro-funcionarios/`. Princípios do projeto: `docs/sdd/constitution.md`.
+- Specs, design e tarefas: `docs/sdd/specs/`. Princípios do projeto: `docs/sdd/constitution.md`.
 
 ## Limitações conhecidas
-- **Sem autenticação nem autorização** nesta versão (Fase 3). Qualquer cliente pode cadastrar, desativar e listar inativos. Por isso as portas ficam só em `127.0.0.1`.
-- **Sem `GET /employees/{id}`, `PATCH` nem reativação** (Fase 3). O `Location` do POST aponta para uma rota que, por enquanto, responde 405 ao `GET`.
+- **Sem autorização por cargo e departamento** nesta versão (spec 003). Qualquer conta autenticada e sem troca pendente cadastra, desativa e lista inativos. Por isso as portas ficam só em `127.0.0.1` até o fim da spec 003.
+- **Só o `ADMIN` consegue fazer login** até a spec 003: as contas de funcionário nascem sem senha (senha temporária e redefinição chegam na 003).
+- **Sem `GET /employees/{id}`, `PATCH` nem reativação** (spec 003). O `Location` do POST aponta para uma rota que, por enquanto, responde 405 ao `GET`.
+- **Sessões e refresh tokens não são apagados:** os registros de sessões encerradas ou expiradas ficam no banco (não há limpeza agendada).
+- **Sem limite de taxa** (rate limiting) no login e no refresh; a proteção contra tentativas é o bloqueio da conta após 5 erros.
+- **Funcionários da Fase 2 sem conta:** bancos criados antes da spec 002 mantêm os funcionários antigos, mas eles não ganham conta (não há migração de dados); recrie o volume se precisar de um ambiente coerente (apaga todos os dados).
 - **Spring Boot 3.5 sem suporte open source** desde 30/06/2026 (ver ADR 0001). Para uso real, a recomendação é migrar para a 4.x ou contratar suporte estendido.
 - **Sem CI** (GitHub Actions entra na Fase 4) e **sem meta de cobertura** no build (o JaCoCo só gera o relatório nesta fase).
 - **Sem Actuator nem healthcheck da aplicação** no Compose (o Actuator entra na Fase 5, protegido). O Compose só espera o healthcheck do banco.
