@@ -38,9 +38,9 @@ services:
       # Só é exigida pela aplicação enquanto não existir ADMIN no banco (R002-21).
       APP_SECURITY_ADMIN_INITIAL_PASSWORD: ${APP_SECURITY_ADMIN_INITIAL_PASSWORD:-}
     ports:
-      # Só na interface local do host (R001-15 CA-04) até o fim da spec 003: até lá, qualquer conta autenticada
-      # lista, cadastra e exclui, sem regras de cargo (requirements da spec 002, Dúvida 10 = A).
-      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      # Todas as interfaces do host (R003-20): com a autorização por cargo e departamento da spec 003, a
+      # restrição a 127.0.0.1 (R001-15 CA-04, spec 002) deixou de ser necessária. O banco continua só local.
+      - "${APP_PORT:-8080}:8080"
 
 volumes:
   db-data:

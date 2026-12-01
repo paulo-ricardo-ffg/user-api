@@ -13,7 +13,7 @@
 ## Decisão
 1. A política fica em `domain.authorization.EmployeeAccessPolicy`, Java puro (depende só de `domain.employee` e da JDK), sem estado, com decisões em três valores: `ALLOWED`, `NOT_VISIBLE` (404) e `FORBIDDEN` (403).
 2. As regras partem de dois alcances base por ator: **visível** (consultar ativos) e **gerenciável** (gerenciar outras pessoas). Cada alcance é um dado puro, `ListingScope` (`self`, conjunto de cargos, departamento opcional), com o significado `id = self OU (cargo ∈ cargos E departamento = d)`.
-3. As decisões sobre um alvo usam `ListingScope#includes` em memória; a listagem entrega o mesmo `ListingScope` ao repositório, e o adaptador de persistência o traduz para a `Specification` JPA, combinada com `AND` aos filtros e usada tanto na página quanto na contagem.
+3. As decisões sobre um alvo existente (GET por id, PATCH, DELETE, reativação, redefinição) usam `ListingScope#includes` em memória; a listagem entrega o mesmo `ListingScope` ao repositório, e o adaptador de persistência o traduz para a `Specification` JPA, combinada com `AND` aos filtros e usada tanto na página quanto na contagem. A criação não tem alvo carregado: a política decide pelo cargo e pelo departamento do novo registro, sem `includes` (nunca resulta em 404).
 4. A application converte `AccessDecision` em exceções (404/403) num único auxiliar; controllers e configuração do Spring Security não leem cargo nem departamento (verificado por ArchUnit).
 
 ## Alternativas consideradas

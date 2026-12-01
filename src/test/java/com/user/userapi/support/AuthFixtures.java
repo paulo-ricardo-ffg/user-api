@@ -81,15 +81,101 @@ public final class AuthFixtures {
 
     /** Funcionário ativo com conta {@code EMPLOYEE} e senha conhecida. */
     public TestAccount employee(boolean passwordChangeRequired, String role, String department) {
+        return employee(passwordChangeRequired, role, department, "Pessoa Ficticia");
+    }
+
+    /**
+     * Funcionário ativo com conta {@code EMPLOYEE}, senha conhecida e nome escolhido (spec 003: pessoas do cenário
+     * com nomes distintos, para os filtros da listagem). O e-mail é {@code pessoa.ficticia.<funcional>@...}, então o
+     * filtro {@code email=<funcional>} acha exatamente esta pessoa.
+     */
+    public TestAccount employee(boolean passwordChangeRequired, String role, String department, String name) {
         String id = newId();
         String password = newPassword();
+        insertEmployee(id, name, role, department);
+        insertAccount(id, "EMPLOYEE", id, password, passwordChangeRequired);
+        return new TestAccount(id, password);
+    }
+
+    /** Funcionário inativo com conta {@code EMPLOYEE} (estado depois de um {@code DELETE}, sem sessões). */
+    public TestAccount inactiveEmployee(String role, String department, String name) {
+        TestAccount account = employee(false, role, department, name);
+        markEmployeeInactive(account.id());
+        return account;
+    }
+
+    /**
+     * Funcionário ativo <b>sem</b> conta (Dúvida 8 da spec 003: os registros de sandbox da Fase 2). Só para o caso
+     * da inconsistência; a API nunca cria esse estado.
+     */
+    public String employeeWithoutAccount(String role, String department) {
+        String id = newId();
+        insertEmployee(id, "Pessoa Sem Conta", role, department);
+        return id;
+    }
+
+    /**
+     * Funcionário ativo com conta {@code EMPLOYEE} sem senha utilizável e com troca obrigatória: o estado das contas
+     * criadas pelo {@code POST /employees} durante a spec 002 (R002-02 CA-02, R003-14 CA-03).
+     */
+    public String employeeWithUnusablePassword(String role, String department) {
+        String id = newId();
+        insertEmployee(id, "Pessoa Da Spec Dois", role, department);
+        Instant now = Instant.now(clock);
+        jdbc.update("""
+            INSERT INTO accounts (id, type, employee_id, password_hash, password_change_required, failed_attempts,
+                                  locked_until, created_at, updated_at)
+            VALUES (?, 'EMPLOYEE', ?, NULL, TRUE, 0, NULL, ?, ?)
+            """, id, id, utc(now), utc(now));
+        return id;
+    }
+
+    /** Linha inteira do funcionário (todas as colunas), para comparar antes e depois. */
+    public Map<String, Object> employeeRow(String id) {
+        return jdbc.queryForMap("SELECT * FROM employees WHERE id = ?", id);
+    }
+
+    /** Linha inteira da conta (todas as colunas); o hash é registrado como segredo. */
+    public Map<String, Object> accountRow(String id) {
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM accounts WHERE id = ?", id);
+        if (row.get("password_hash") instanceof String hash) {
+            secrets.add(hash);
+        }
+        return row;
+    }
+
+    public int accountCount(String id) {
+        return jdbc.queryForObject("SELECT count(*) FROM accounts WHERE id = ?", Integer.class, id);
+    }
+
+    public String employeeStatus(String id) {
+        return jdbc.queryForObject("SELECT status FROM employees WHERE id = ?", String.class, id);
+    }
+
+    /**
+     * Fotografia das tabelas de funcionários, contas, sessões e refresh tokens (todas as linhas, em ordem estável),
+     * para conferir que uma resposta de erro não mudou nada (R003-03 CA-06). Os hashes viram segredos.
+     */
+    public List<List<Map<String, Object>>> snapshot() {
+        registerAllStoredHashes();
+        return List.of(
+            jdbc.queryForList("SELECT * FROM employees ORDER BY id"),
+            jdbc.queryForList("SELECT * FROM accounts ORDER BY id"),
+            jdbc.queryForList("SELECT * FROM sessions ORDER BY id"),
+            jdbc.queryForList("SELECT * FROM refresh_tokens ORDER BY token_hash"));
+    }
+
+    /** Apaga funcionários, contas e sessões (os departamentos ficam), para testes que contam totais. */
+    public void deleteAllPeople() {
+        jdbc.execute("TRUNCATE TABLE refresh_tokens, sessions, accounts, employees");
+    }
+
+    private void insertEmployee(String id, String name, String role, String department) {
         Instant now = Instant.now(clock);
         jdbc.update("""
             INSERT INTO employees (id, name, email, department, role, status, created_at, updated_at, version)
-            VALUES (?, 'Pessoa Ficticia', ?, ?, ?, 'ACTIVE', ?, ?, 0)
-            """, id, "pessoa.ficticia." + id + "@itau-unibanco.com.br", department, role, utc(now), utc(now));
-        insertAccount(id, "EMPLOYEE", id, password, passwordChangeRequired);
-        return new TestAccount(id, password);
+            VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, 0)
+            """, id, name, "pessoa.ficticia." + id + "@itau-unibanco.com.br", department, role, utc(now), utc(now));
     }
 
     /** Funcionário ativo, cargo {@code TEAM_MEMBER}, departamento Tecnologia, sem troca obrigatória. */

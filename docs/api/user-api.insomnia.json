@@ -1,15 +1,15 @@
 {
   "_type": "export",
   "__export_format": 4,
-  "__export_date": "2026-11-30T00:00:00.000Z",
+  "__export_date": "2026-12-01T00:00:00.000Z",
   "__export_source": "user-api (gerado com auxílio da IA)",
   "resources": [
     {
       "_id": "wrk_userapi",
       "_type": "workspace",
       "parentId": null,
-      "name": "user-api (autenticação, spec 002)",
-      "description": "Requisições da API de funcionários com autenticação (specs 001 e 002). Fluxo: 0. Autenticação > login (copie accessToken e refreshToken para as variáveis access_token e refresh_token do ambiente) > troca de senha obrigatória no primeiro login > novo login > demais pastas. Todas as requisições de /employees usam Bearer {{ _.access_token }}. Até a spec 003 só o ADMIN consegue fazer login. Todos os dados são fictícios; o ambiente traz só marcadores, nunca tokens ou senhas reais.",
+      "name": "user-api (autenticação e permissões)",
+      "description": "Requisições da API de funcionários com autenticação e permissões por cargo (specs 001, 002 e 003). Fluxo: 0. Autenticação > login (copie accessToken e refreshToken para as variáveis access_token e refresh_token do ambiente) > troca de senha obrigatória no primeiro login > novo login > demais pastas. Todas as requisições de /employees usam Bearer {{ _.access_token }}, exceto os exemplos de permissão da pasta 6, que usam {{ _.employee_access_token }}. Funcionários fazem login com a senha temporária devolvida no cadastro, na reativação ou na redefinição (temporaryPassword, mostrada uma única vez) e trocam a senha no primeiro acesso. Todos os dados são fictícios; o ambiente traz só marcadores, nunca tokens ou senhas reais.",
       "scope": "collection"
     },
     {
@@ -24,7 +24,9 @@
         "new_password": "<nova-senha-de-12-a-64-caracteres>",
         "access_token": "<cole-aqui-o-accessToken-do-login>",
         "refresh_token": "<cole-aqui-o-refreshToken-do-login>",
-        "employee_id": "123456789"
+        "employee_id": "123456789",
+        "employee_access_token": "<cole-aqui-o-accessToken-de-um-TEAM_MEMBER-que-ja-trocou-a-senha>",
+        "hidden_employee_id": "<funcional-que-esse-TEAM_MEMBER-nao-ve>"
       }
     },
     {
@@ -225,7 +227,7 @@
       "_type": "request",
       "parentId": "fld_post",
       "name": "201 - cadastrar funcionário",
-      "description": "Esperado: 201, cabeçalho Location /employees/{id} e status ACTIVE. Rodar duas vezes com o mesmo e-mail dá 409. A conta do funcionário nasce sem senha (login só a partir da spec 003).",
+      "description": "Esperado: 201, cabeçalho Location /employees/{id}, Cache-Control: no-store, status ACTIVE e temporaryPassword (senha temporária mostrada uma única vez; entregue ao funcionário, que faz login com ela e troca a senha no primeiro acesso). Rodar duas vezes com o mesmo e-mail dá 409. Exige permissão de cadastro (COORD: só TEAM_MEMBER do próprio departamento; MANAGER: TEAM_MEMBER e COORD; ADMIN: todos).",
       "method": "POST",
       "url": "{{ _.base_url }}/employees",
       "body": {
@@ -321,7 +323,7 @@
       "_type": "request_group",
       "parentId": "wrk_userapi",
       "name": "2. Listagem (GET /employees)",
-      "description": "Exige Bearer (access_token). Corpo sempre em array. Cabeçalhos: X-Total-Count, X-Page, X-Page-Size e Link."
+      "description": "Exige Bearer (access_token). Corpo sempre em array. Cabeçalhos: X-Total-Count, X-Page, X-Page-Size e Link. Cada um recebe só o que o cargo permite ver (TEAM_MEMBER: só ele; COORD: ele e os TEAM_MEMBER do departamento; MANAGER e ADMIN: todos os ativos); os totais contam só esse alcance."
     },
     {
       "_id": "req_get_default",
@@ -439,7 +441,7 @@
       "_type": "request_group",
       "parentId": "wrk_userapi",
       "name": "3. Exclusão lógica (DELETE /employees/{id})",
-      "description": "Exige Bearer (access_token). Usa a variável employee_id do ambiente. A exclusão também revoga as sessões da conta do funcionário."
+      "description": "Exige Bearer (access_token) e permissão para gerenciar o alvo. Usa a variável employee_id do ambiente. A exclusão também revoga as sessões da conta do funcionário. Ninguém exclui a si mesmo (403)."
     },
     {
       "_id": "req_delete_ok",
@@ -459,7 +461,7 @@
       "_type": "request",
       "parentId": "fld_delete",
       "name": "404 - funcional com formato inválido",
-      "description": "Formato inválido responde 404 (nunca 400), para não revelar o formato.",
+      "description": "Formato inválido responde 404 (nunca 400), igual a uma funcional inexistente ou que você não vê.",
       "method": "DELETE",
       "url": "{{ _.base_url }}/employees/abc",
       "body": {},
@@ -514,15 +516,18 @@
       "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
     {
-      "_id": "req_get_405",
+      "_id": "req_put_405",
       "_type": "request",
       "parentId": "fld_routes",
-      "name": "405 - GET por id (só DELETE por enquanto)",
-      "description": "Esperado: 405, título Método não permitido e cabeçalho Allow: DELETE. O GET por id chega na spec 003.",
-      "method": "GET",
+      "name": "405 - PUT por id (não aceito)",
+      "description": "Esperado: 405, título Método não permitido e cabeçalho Allow com GET, PATCH e DELETE (a ordem pode variar). Para alterar, use PATCH.",
+      "method": "PUT",
       "url": "{{ _.base_url }}/employees/{{ _.employee_id }}",
-      "body": {},
-      "headers": [],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Ana Souza\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
       "parameters": [],
       "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
     },
@@ -538,6 +543,155 @@
       "headers": [],
       "parameters": [],
       "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "fld_ops",
+      "_type": "request_group",
+      "parentId": "wrk_userapi",
+      "name": "6. Operações por id e permissões (spec 003)",
+      "description": "GET por id, PATCH, reativação e redefinição de senha, com Bearer {{ _.access_token }} (ADMIN ou alguém que gerencia o alvo em employee_id). Ordem sugerida: GET 200 > PATCH 200 > DELETE (pasta 3) > reativar 200 > reativar 409 > redefinir 200. Reativação e redefinição devolvem temporaryPassword uma única vez, com Cache-Control: no-store. Os exemplos 403/404 da política usam {{ _.employee_access_token }}: token de um TEAM_MEMBER que já trocou a senha. 404 da política é idêntico ao de funcional inexistente; 403 da política diz 'Você não tem permissão para esta operação.'."
+    },
+    {
+      "_id": "req_ops_get_ok",
+      "_type": "request",
+      "parentId": "fld_ops",
+      "name": "200 - consultar por id",
+      "description": "Esperado: 200 com id, name, email, department, role e status (nunca a senha).",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees/{{ _.employee_id }}",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_ops_get_404",
+      "_type": "request",
+      "parentId": "fld_ops",
+      "name": "404 - consultar funcional inexistente",
+      "description": "Esperado: 404 (Recurso não encontrado / Funcionário não encontrado.). A mesma resposta vale para inativo, formato inválido, registro que você não vê e a funcional do ADMIN.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees/999999999",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_ops_patch_ok",
+      "_type": "request",
+      "parentId": "fld_ops",
+      "name": "200 - PATCH (nome e departamento)",
+      "description": "Envie só os campos que mudam (name, email, department, role). Esperado: 200 com o registro atualizado. Se um único campo que muda for proibido para o seu cargo, a resposta é 403 e nada muda.",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/employees/{{ _.employee_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Ana Souza Lima\",\n  \"department\": \"Arquitetura\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_ops_patch_400_empty",
+      "_type": "request",
+      "parentId": "fld_ops",
+      "name": "400 - PATCH com corpo vazio",
+      "description": "Esperado: 400 (Informe ao menos um dos campos: name, email, department ou role.).",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/employees/{{ _.employee_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_ops_patch_400_null",
+      "_type": "request",
+      "parentId": "fld_ops",
+      "name": "400 - PATCH com null e status",
+      "description": "null em qualquer campo, status e id são recusados. Esperado: 400 em Problem Details; nada muda.",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/employees/{{ _.employee_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": null,\n  \"status\": \"INACTIVE\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_ops_reactivate_ok",
+      "_type": "request",
+      "parentId": "fld_ops",
+      "name": "200 - reativar funcionário desativado",
+      "description": "Execute depois do DELETE (pasta 3). Sem corpo. Esperado: 200 com o registro em status ACTIVE, a mesma funcional e temporaryPassword (mostrada uma única vez), Cache-Control: no-store. A senha anterior à exclusão deixa de valer.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/employees/{{ _.employee_id }}/reactivate",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_ops_reactivate_409",
+      "_type": "request",
+      "parentId": "fld_ops",
+      "name": "409 - reativar quem já está ativo",
+      "description": "Esperado: 409 (O funcionário já está ativo.). Se você vê o alvo mas não o gerencia, ou se é você mesmo, a resposta é 403.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/employees/{{ _.employee_id }}/reactivate",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_ops_reset_ok",
+      "_type": "request",
+      "parentId": "fld_ops",
+      "name": "200 - redefinir a senha de outra pessoa",
+      "description": "Sem corpo. Esperado: 200 com o registro e temporaryPassword (mostrada uma única vez), Cache-Control: no-store. As sessões do funcionário alvo são encerradas na hora; as suas continuam. Para a própria senha, use POST /auth/change-password.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/employees/{{ _.employee_id }}/password-reset",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_ops_403_create",
+      "_type": "request",
+      "parentId": "fld_ops",
+      "name": "403 - TEAM_MEMBER tenta cadastrar",
+      "description": "Com o token de um TEAM_MEMBER (employee_access_token). Esperado: 403 (Acesso negado / Você não tem permissão para esta operação.), mesmo se o e-mail já existir; nada é gravado.",
+      "method": "POST",
+      "url": "{{ _.base_url }}/employees",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Bruno Lima\",\n  \"email\": \"bruno.lima@itau-unibanco.com.br\",\n  \"department\": \"Tecnologia\",\n  \"role\": \"TEAM_MEMBER\"\n}"
+      },
+      "headers": [{ "name": "Content-Type", "value": "application/json" }],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.employee_access_token }}", "prefix": "", "disabled": false }
+    },
+    {
+      "_id": "req_ops_404_hidden",
+      "_type": "request",
+      "parentId": "fld_ops",
+      "name": "404 - TEAM_MEMBER consulta quem não vê",
+      "description": "Com o token de um TEAM_MEMBER (employee_access_token) e uma funcional ativa que ele não vê (hidden_employee_id; qualquer outra pessoa). Esperado: 404 idêntico ao de uma funcional inexistente.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/employees/{{ _.hidden_employee_id }}",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": { "type": "bearer", "token": "{{ _.employee_access_token }}", "prefix": "", "disabled": false }
     },
     {
       "_id": "fld_docs",

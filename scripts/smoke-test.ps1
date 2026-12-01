@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Teste de fumaça das specs 001 (T22) e 002 (T26) contra a aplicação completa no Docker Compose.
+    Teste de fumaça das specs 001 (T22), 002 (T26) e 003 (T22) contra a aplicação completa no Docker Compose.
 
 .DESCRIPTION
     Sobe db + app com "docker compose up --build -d", espera a aplicação responder e verifica os
@@ -8,14 +8,22 @@
 
     Spec 001: Flyway (R001-13), departamentos (R001-06 CA-03), cadastro (R001-08), paginação,
     ordenação e filtros no banco (R001-09, R001-10), exclusão lógica (R001-11), unicidade do e-mail
-    inclusive em cadastros simultâneos (R001-05), OpenAPI (R001-14), usuário não root e portas do
-    banco e da aplicação só em 127.0.0.1 (R001-15), 404 e 405 em português (R001-12 CA-03) e
-    ausência de e-mails nos logs.
+    inclusive em cadastros simultâneos (R001-05), OpenAPI (R001-14), usuário não root e porta do
+    banco só em 127.0.0.1 (R001-15), 404 e 405 em português (R001-12 CA-03) e ausência de e-mails
+    nos logs.
 
     Spec 002: funcional do primeiro ADMIN lida no log (R002-21), login, troca de senha obrigatória
     (403 em /employees antes da troca, R002-19), troca de senha e novo login (R002-16), Bearer em
     todas as chamadas de /employees (R002-22), refresh com rotação e reutilização (R002-10, R002-12),
     logout (R002-15), ausência de Set-Cookie e de senhas, tokens e hashes nos logs (R002-24).
+
+    Spec 003: senha temporária no POST (R003-07, uma única vez, Cache-Control: no-store), login de
+    funcionários com troca obrigatória (R003-14), GET por id (R003-05), alcance da listagem
+    (R003-04), 404/403 da política para COORD, TEAM_MEMBER e MANAGER (R003-02, R003-06, R003-09 a
+    R003-11, R003-19), PATCH (R003-08, R003-10), reativação (R003-12), redefinição de senha com
+    revogação das sessões do alvo (R003-13), mudança de cargo com token antigo (R003-15), ADMIN fora
+    de /employees (R003-16) e porta da aplicação em todas as interfaces (R003-20).
+    As senhas temporárias lidas das respostas nunca são impressas; entram na busca nos logs.
 
     Credenciais do banco: o script NÃO tem valor embutido. Exige POSTGRES_USER e POSTGRES_PASSWORD no
     ambiente da sessão (valores fictícios). Não lê nem cria o arquivo .env.
@@ -286,6 +294,53 @@ function New-EmployeeBody {
     return [ordered]@{ name = $Name; email = $Email; department = $Department; role = $Role }
 }
 
+function Read-EmployeeWithPassword {
+    # Converte o corpo de um 201/200 com senha temporária (spec 003) e registra a senha como segredo.
+    # Devolve o registro e a senha separados; a senha nunca é impressa.
+    param([object]$Response)
+    $e = $Response.Body | ConvertFrom-Json
+    $temporary = [string]$e.temporaryPassword
+    if (-not [string]::IsNullOrEmpty($temporary)) { $script:Secrets.Add($temporary) }
+    return [pscustomobject]@{
+        id = [string]$e.id; name = $e.name; email = $e.email; department = $e.department; role = $e.role; status = $e.status
+        TemporaryPassword = $temporary
+        Fields = @($e.PSObject.Properties.Name)
+    }
+}
+
+function Format-EmployeeSafe {
+    # Resumo do registro para o log do script, sem a senha temporária.
+    param([object]$Employee)
+    return "id $($Employee.id), $($Employee.role), $($Employee.department), $($Employee.status)"
+}
+
+function Test-TemporaryPasswordFormat {
+    # Decisão interna da spec 003: 20 caracteres alfanuméricos ASCII (dentro do R002-18).
+    param([string]$Password)
+    return (-not [string]::IsNullOrEmpty($Password)) -and ($Password -cmatch '^[A-Za-z0-9]{20}$')
+}
+
+function New-EmployeeSession {
+    # Primeiro acesso de um funcionário (R003-07 CA-03, R003-14): login com a senha temporária -> 200 com troca
+    # obrigatória -> 403 em /employees -> troca de senha -> novo login sem troca. Devolve os tokens finais.
+    param([string]$Item, [string]$Label, [string]$Id, [string]$TemporaryPassword)
+    $first = Invoke-SmokeHttp -Method POST -Path '/auth/login' -JsonBody @{ id = $Id; password = $TemporaryPassword } -NoAuth
+    $ft = $null
+    if ($first.Status -eq 200) { $ft = Read-TokenResponse $first }
+    Write-Check $Item "$Label faz login com a senha temporária -> 200 e passwordChangeRequired=true (R003-07 CA-03, R003-14 CA-01)" (($null -ne $ft) -and ($ft.passwordChangeRequired -eq $true)) $(if ($ft) { "status 200, passwordChangeRequired $($ft.passwordChangeRequired) (tokens não exibidos)" } else { Get-ProblemSummary $first })
+    if ($null -eq $ft) { return $null }
+    $selfForced = Invoke-SmokeHttp -Method GET -Path "/employees/$Id" -BearerToken $ft.accessToken
+    Write-Check $Item "$Label com troca pendente: GET da própria funcional -> 403 de troca obrigatória (R003-05 CA-05)" ((Test-Problem $selfForced 403) -and ($selfForced.Body -match 'troca de senha')) (Get-ProblemSummary $selfForced)
+    $chosen = New-RandomSecret -Length 22
+    $script:Secrets.Add($chosen)
+    $ch = Invoke-SmokeHttp -Method POST -Path '/auth/change-password' -BearerToken $ft.accessToken -JsonBody @{ currentPassword = $TemporaryPassword; newPassword = $chosen }
+    $second = Invoke-SmokeHttp -Method POST -Path '/auth/login' -JsonBody @{ id = $Id; password = $chosen } -NoAuth
+    $st = $null
+    if ($second.Status -eq 200) { $st = Read-TokenResponse $second }
+    Write-Check $Item "$Label troca a senha (204) e entra de novo sem troca pendente (R003-14 CA-02)" (($ch.Status -eq 204) -and ($null -ne $st) -and ($st.passwordChangeRequired -eq $false)) "troca: status $($ch.Status); novo login: status $($second.Status)"
+    return $st
+}
+
 # ---------------------------------------------------------------- segredos da execução
 # Guardados para restaurar no fim: o script não deixa valores próprios na sessão de quem o chamou.
 $previousJwtKey = $env:APP_SECURITY_JWT_PRIVATE_KEY
@@ -310,7 +365,7 @@ $exitCode = 0
 $composeStarted = $false
 $rounds = 5
 try {
-    Write-Host "Fumaça specs 001 (T22) e 002 (T26) - projeto Compose: $ProjectName"
+    Write-Host "Fumaça specs 001 (T22), 002 (T26) e 003 (T22) - projeto Compose: $ProjectName"
     Write-Host "Aplicação: $BaseUrl | banco no host: 127.0.0.1:$($env:DB_HOST_PORT) | domínio: $Domain"
     Write-Host "Credenciais do banco: lidas do ambiente da sessão (valores não exibidos)."
     Write-Host "Chave do JWT e senhas do ADMIN: geradas em memória nesta execução (valores não exibidos)."
@@ -357,11 +412,11 @@ try {
     # ---- 2. Flyway e schema
     Write-Section '2. Logs de subida: Flyway e validação do schema (R001-13 CA-01, R002-04 CA-03)'
     $startupLog = (Invoke-Compose -Arguments @('logs', '--no-color', 'app')) -join "`n"
-    $flywayLine = ([regex]::Match($startupLog, '[^\n]*Migrating schema[^\n]*"3 - [^\n]*')).Value
-    $allVersions = ($startupLog -match 'Migrating schema "public" to version "1 - create departments and employees"') -and ($startupLog -match 'Migrating schema "public" to version "2 - create accounts and sessions"') -and ($startupLog -match 'Migrating schema "public" to version "3 - fix accounts employee link check"')
-    Write-Check '2.' 'Flyway migra o schema para V1, V2 e V3' $allVersions $flywayLine.Trim()
+    $flywayLine = ([regex]::Match($startupLog, '[^\n]*Migrating schema[^\n]*"4 - [^\n]*')).Value
+    $allVersions = ($startupLog -match 'Migrating schema "public" to version "1 - create departments and employees"') -and ($startupLog -match 'Migrating schema "public" to version "2 - create accounts and sessions"') -and ($startupLog -match 'Migrating schema "public" to version "3 - fix accounts employee link check"') -and ($startupLog -match 'Migrating schema "public" to version "4 - add password reset revocation reason"')
+    Write-Check '2.' 'Flyway migra o schema para V1, V2, V3 e V4' $allVersions $flywayLine.Trim()
     $appliedLine = ([regex]::Match($startupLog, '[^\n]*Successfully applied[^\n]*')).Value
-    Write-Check '2.' 'Flyway aplicou exatamente 3 migrations' ($startupLog -match 'Successfully applied 3 migrations') $appliedLine.Trim()
+    Write-Check '2.' 'Flyway aplicou exatamente 4 migrations' ($startupLog -match 'Successfully applied 4 migrations') $appliedLine.Trim()
     $schemaErrors = [regex]::Matches($startupLog, '[^\n]*(Schema-validation|SchemaManagementException|FlywayException|Migration .* failed)[^\n]*')
     Write-Check '2.' 'nenhum erro de schema/validação nos logs' ($schemaErrors.Count -eq 0) "ocorrências: $($schemaErrors.Count)"
     $errorLines = [regex]::Matches($startupLog, '[^\n]*\sERROR\s[^\n]*')
@@ -446,22 +501,25 @@ try {
     $post = Invoke-SmokeHttp -Method POST -Path '/employees' -JsonBody $firstBody
     Write-Check '4.' 'status 201' ($post.Status -eq 201) "status $($post.Status)"
     $emp = $null
-    if ($post.Status -eq 201) { $emp = $post.Body | ConvertFrom-Json }
+    if ($post.Status -eq 201) { $emp = Read-EmployeeWithPassword $post }
     $loc = $post.Headers['Location']
     Write-Check '4.' 'Location = /employees/{id}' (($null -ne $emp) -and ($loc -eq "/employees/$($emp.id)")) "Location: $loc"
-    Write-Host "         corpo: $($post.Body)"
+    if ($null -ne $emp) {
+        Write-Host "         corpo (sem a senha temporária): id $($emp.id), name $($emp.name), email $($emp.email), department $($emp.department), role $($emp.role), status $($emp.status)"
+        Write-Check '4.' 'corpo traz temporaryPassword com 20 caracteres alfanuméricos e Cache-Control: no-store (R003-07 CA-01, R003-18 CA-01; valor não exibido)' ((Test-TemporaryPasswordFormat $emp.TemporaryPassword) -and ($post.Headers['Cache-Control'] -match 'no-store')) "formato válido: $(Test-TemporaryPasswordFormat $emp.TemporaryPassword), Cache-Control '$($post.Headers['Cache-Control'])'"
+    }
     if ($null -ne $emp) {
         Write-Check '4.' 'id com 9 dígitos (100000000-999999999)' ($emp.id -match '^[1-9][0-9]{8}$') "id: $($emp.id)"
         $expectedEmail = "smoke.e00.bruno.almeida@$Domain"
         $bodyOk = ($emp.name -ceq 'Bruno Almeida') -and ($emp.email -ceq $expectedEmail) -and ($emp.department -ceq 'Tecnologia') -and ($emp.role -ceq 'TEAM_MEMBER') -and ($emp.status -ceq 'ACTIVE')
         Write-Check '4.' 'corpo com name, email normalizado, department, role e status ACTIVE' $bodyOk "email: $($emp.email)"
-        $props = @($emp.PSObject.Properties.Name)
+        $props = @($emp.Fields)
         $forbidden = @($props | Where-Object { @('version', 'createdAt', 'updatedAt') -contains $_ })
         Write-Check '4.' 'resposta sem version, createdAt e updatedAt' ($forbidden.Count -eq 0) ("propriedades: " + ($props -join ', '))
         $created.Add([pscustomobject]@{ id = $emp.id; name = $emp.name; email = $emp.email; department = $emp.department; role = $emp.role })
-        $acc = Invoke-Psql -Sql "SELECT type || '|' || coalesce(employee_id, '-') || '|' || (password_hash IS NULL) FROM accounts WHERE id = '$($emp.id)'"
-        Write-Check '4.' 'cadastro cria a conta EMPLOYEE com a mesma funcional e sem senha (psql, R002-02)' (($acc.Count -eq 1) -and ($acc[0] -eq "EMPLOYEE|$($emp.id)|true")) ("psql: " + ($acc -join ' '))
-    }
+        # Spec 003 (R003-07 CA-05, R003-18 CA-04): a conta nasce com o hash BCrypt da senha temporária e troca obrigatória.
+        $acc = Invoke-Psql -Sql "SELECT type || '|' || coalesce(employee_id, '-') || '|' || password_change_required || '|' || left(password_hash, 4) FROM accounts WHERE id = '$($emp.id)'"
+        Write-Check '4.' 'cadastro cria a conta EMPLOYEE com a mesma funcional, hash BCrypt e troca obrigatória (psql, só o prefixo do hash; R002-02, R003-07 CA-05)' (($acc.Count -eq 1) -and ($acc[0] -match "^EMPLOYEE\|$($emp.id)\|true\|\`$2[aby]\`$")) ("psql: tipo|funcional|troca|prefixo = " + ($acc -join ' '))    }
 
     # ---- 5. 45 cadastros e paginação
     Write-Section '5. 45 funcionários ativos e GET ?page=1&size=20 (R001-10 CA-01, CA-02)'
@@ -484,7 +542,7 @@ try {
         $body = New-EmployeeBody -Name $n -Email "$local@$Domain" -Department $departments[$i % 4] -Role $roles[$i % 3]
         $r = Invoke-SmokeHttp -Method POST -Path '/employees' -JsonBody $body
         if ($r.Status -eq 201) {
-            $e = $r.Body | ConvertFrom-Json
+            $e = Read-EmployeeWithPassword $r
             $created.Add([pscustomobject]@{ id = $e.id; name = $e.name; email = $e.email; department = $e.department; role = $e.role })
         } else {
             $postFailures++
@@ -611,6 +669,13 @@ try {
         try {
             [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($t1p, $t2p))
             $codes = @([int]$t1p.Result.StatusCode, [int]$t2p.Result.StatusCode) | Sort-Object
+            # A resposta 201 traz a senha temporária: entra na busca nos logs, sem ser impressa.
+            foreach ($tp in @($t1p, $t2p)) {
+                if ([int]$tp.Result.StatusCode -eq 201) {
+                    $won = $tp.Result.Content.ReadAsStringAsync().Result | ConvertFrom-Json
+                    if ($won.temporaryPassword) { $script:Secrets.Add([string]$won.temporaryPassword) }
+                }
+            }
         } catch {
             $codes = @(-1, -1)
         }
@@ -628,25 +693,215 @@ try {
     $constraintHits = [regex]::Matches($raceLog, 'duplicate key value violates unique constraint "uk_employees_email"').Count
     Write-Host "         informativo: rodadas resolvidas pela restrição uk_employees_email no banco: $constraintHits de $rounds"
 
+    # ---- 9b. Spec 003: senha temporária, login de funcionários, política e operações novas
+    Write-Section '9b. Autorização e operações da spec 003 (R003-02 a R003-16)'
+    $s3 = @{}
+    $s3Specs = [ordered]@{
+        'COORD-T' = @('Coord Tecnologia S3', 'COORD', 'Tecnologia')
+        'TM-T'    = @('Membro Tecnologia S3', 'TEAM_MEMBER', 'Tecnologia')
+        'TM-A'    = @('Membro Arquitetura S3', 'TEAM_MEMBER', 'Arquitetura')
+        'MGR-T'   = @('Gerente Tecnologia S3', 'MANAGER', 'Tecnologia')
+        'MGR-A'   = @('Gerente Arquitetura S3', 'MANAGER', 'Arquitetura')
+    }
+    $s3Failures = 0
+    foreach ($label in $s3Specs.Keys) {
+        $spec = $s3Specs[$label]
+        $local = 'smoke.s3.' + ($label.ToLowerInvariant() -replace '[^a-z]', '')
+        $r = Invoke-SmokeHttp -Method POST -Path '/employees' -JsonBody (New-EmployeeBody -Name $spec[0] -Email "$local@$Domain" -Department $spec[2] -Role $spec[1])
+        if (($r.Status -eq 201) -and ($r.Headers['Cache-Control'] -match 'no-store')) {
+            $s3[$label] = Read-EmployeeWithPassword $r
+        } else {
+            $s3Failures++
+            Write-Host "         POST de $label retornou $(Get-ProblemSummary $r)"
+        }
+    }
+    Write-Check '9b.' 'ADMIN cadastra COORD-T, TM-T, TM-A, MGR-T e MGR-A -> 201 com no-store (R003-06 CA-05, R003-18 CA-01)' ($s3Failures -eq 0) ('criados: ' + (($s3.Keys | ForEach-Object { "$_ $($s3[$_].id)" }) -join ', '))
+    if ($s3Failures -gt 0) { throw 'Cadastro dos atores da spec 003 falhou; o restante da seção depende deles.' }
+    $tempValues = @($s3.Values | ForEach-Object { $_.TemporaryPassword })
+    $allFormatted = (@($tempValues | Where-Object { -not (Test-TemporaryPasswordFormat $_) }).Count -eq 0)
+    $distinct = (@($tempValues | Sort-Object -Unique -CaseSensitive).Count -eq $tempValues.Count)
+    Write-Check '9b.' 'senhas temporárias com 20 caracteres alfanuméricos e todas diferentes (R003-07 CA-02; valores não exibidos)' ($allFormatted -and $distinct) "formato: $allFormatted, distintas: $distinct ($($tempValues.Count) senhas)"
+
+    $coordT = $s3['COORD-T']; $tmT = $s3['TM-T']; $tmA = $s3['TM-A']; $mgrT = $s3['MGR-T']; $mgrA = $s3['MGR-A']
+    $getOne = Invoke-SmokeHttp -Method GET -Path "/employees/$($coordT.id)"
+    $getObj = $null
+    if ($getOne.Status -eq 200) { $getObj = $getOne.Body | ConvertFrom-Json }
+    Write-Check '9b.' 'GET /employees/{id} (URL do Location) pelo ADMIN -> 200, sem temporaryPassword (R003-05 CA-01, CA-04; R003-07 CA-04)' (($null -ne $getObj) -and ($getObj.id -eq $coordT.id) -and ($getObj.status -ceq 'ACTIVE') -and (@($getObj.PSObject.Properties.Name) -notcontains 'temporaryPassword')) $(if ($getObj) { "status 200, propriedades: " + (@($getObj.PSObject.Properties.Name) -join ', ') } else { Get-ProblemSummary $getOne })
+    $nf404 = Invoke-SmokeHttp -Method GET -Path '/employees/999999998'
+    $adminTarget = Invoke-SmokeHttp -Method GET -Path "/employees/$adminId"
+    $badFormat = Invoke-SmokeHttp -Method GET -Path '/employees/abc'
+    $same404 = (Test-Problem $nf404 404) -and ((Get-ProblemSummary $adminTarget) -ceq (Get-ProblemSummary $nf404)) -and ((Get-ProblemSummary $badFormat) -ceq (Get-ProblemSummary $nf404))
+    Write-Check '9b.' 'GET de funcional inexistente, com formato inválido e do próprio ADMIN -> o mesmo 404 (R003-05 CA-03, R003-16 CA-02)' $same404 (Get-ProblemSummary $nf404)
+    $adminPatch = Invoke-SmokeHttp -Method PATCH -Path "/employees/$adminId" -JsonBody @{ name = 'Admin Renomeado' }
+    Write-Check '9b.' 'PATCH na funcional do ADMIN -> 404 (R003-16 CA-01)' (Test-Problem $adminPatch 404) (Get-ProblemSummary $adminPatch)
+
+    # Primeiro acesso de três atores (troca obrigatória e novo login)
+    $sCoord = New-EmployeeSession -Item '9b.' -Label 'COORD-T' -Id $coordT.id -TemporaryPassword $coordT.TemporaryPassword
+    $sTm = New-EmployeeSession -Item '9b.' -Label 'TM-T' -Id $tmT.id -TemporaryPassword $tmT.TemporaryPassword
+    $sMgr = New-EmployeeSession -Item '9b.' -Label 'MGR-T' -Id $mgrT.id -TemporaryPassword $mgrT.TemporaryPassword
+    if (($null -eq $sCoord) -or ($null -eq $sTm) -or ($null -eq $sMgr)) { throw 'Login dos funcionários falhou; o restante da seção depende dele.' }
+
+    # TEAM_MEMBER (R003-02 CA-01, R003-04 CA-01 e CA-04, R003-06 CA-01, R003-09 CA-05)
+    $tmList = Invoke-SmokeHttp -Method GET -Path '/employees' -BearerToken $sTm.accessToken
+    $tmItems = ConvertFrom-JsonArray $tmList.Body
+    Write-Check '9b.' 'TM-T lista só a si mesmo, X-Total-Count 1 (R003-04 CA-01)' (($tmList.Status -eq 200) -and ($tmItems.Count -eq 1) -and ($tmItems[0].id -eq $tmT.id) -and ($tmList.Headers['X-Total-Count'] -eq '1')) "status $($tmList.Status), itens $($tmItems.Count), X-Total-Count $($tmList.Headers['X-Total-Count'])"
+    $tmInactive = Invoke-SmokeHttp -Method GET -Path '/employees?status=INACTIVE' -BearerToken $sTm.accessToken
+    Write-Check '9b.' 'TM-T com status=INACTIVE -> [] e X-Total-Count 0 (R003-04 CA-04)' (($tmInactive.Status -eq 200) -and ($tmInactive.Body.Trim() -eq '[]') -and ($tmInactive.Headers['X-Total-Count'] -eq '0')) "status $($tmInactive.Status), corpo $($tmInactive.Body)"
+    $tmSelf = Invoke-SmokeHttp -Method GET -Path "/employees/$($tmT.id)" -BearerToken $sTm.accessToken
+    Write-Check '9b.' 'TM-T consulta a própria funcional -> 200 (R003-05 CA-02)' ($tmSelf.Status -eq 200) "status $($tmSelf.Status)"
+    $tmSeesCoord = Invoke-SmokeHttp -Method GET -Path "/employees/$($coordT.id)" -BearerToken $sTm.accessToken
+    Write-Check '9b.' 'TM-T consulta o COORD do próprio departamento -> 404 idêntico ao de inexistente (R003-02 CA-01, CA-04)' ((Test-Problem $tmSeesCoord 404) -and ((Get-ProblemSummary $tmSeesCoord) -ceq (Get-ProblemSummary $nf404))) (Get-ProblemSummary $tmSeesCoord)
+    $tmPatchSelf = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($tmT.id)" -BearerToken $sTm.accessToken -JsonBody @{ name = 'Membro Renomeado S3' }
+    Write-Check '9b.' 'TM-T altera o próprio nome -> 403 "Você não tem permissão para esta operação." (R003-09 CA-05, R003-19 CA-01)' ((Test-Problem $tmPatchSelf 403) -and ($tmPatchSelf.Body -match 'Você não tem permissão para esta operação') -and ($tmPatchSelf.Body -notmatch 'troca de senha')) (Get-ProblemSummary $tmPatchSelf)
+    $tmPost = Invoke-SmokeHttp -Method POST -Path '/employees' -BearerToken $sTm.accessToken -JsonBody (New-EmployeeBody -Name 'Proibido TM' -Email "smoke.s3.proibidotm@$Domain" -Department 'Tecnologia' -Role 'TEAM_MEMBER')
+    Write-Check '9b.' 'TM-T cadastra TEAM_MEMBER -> 403 (R003-06 CA-01)' (Test-Problem $tmPost 403) (Get-ProblemSummary $tmPost)
+    $tmDelSelf = Invoke-SmokeHttp -Method DELETE -Path "/employees/$($tmT.id)" -BearerToken $sTm.accessToken
+    Write-Check '9b.' 'TM-T exclui a si mesmo -> 403 (R003-11 CA-02)' (Test-Problem $tmDelSelf 403) (Get-ProblemSummary $tmDelSelf)
+
+    # COORD (R003-02 CA-02, R003-04 CA-02 e CA-05, R003-06, R003-09, R003-10, R003-13)
+    $coordList = Invoke-SmokeHttp -Method GET -Path '/employees?size=100' -BearerToken $sCoord.accessToken
+    $coordItems = ConvertFrom-JsonArray $coordList.Body
+    $outOfScope = @($coordItems | Where-Object { ($_.id -ne $coordT.id) -and (($_.role -cne 'TEAM_MEMBER') -or ($_.department -cne 'Tecnologia')) })
+    $expectedCoord = 1 + @($created | Where-Object { $_.role -ceq 'TEAM_MEMBER' -and $_.department -ceq 'Tecnologia' -and $_.id -ne $target.id }).Count + 1
+    Write-Check '9b.' "COORD-T lista ele e os TEAM_MEMBER ativos de Tecnologia; X-Total-Count só do alcance (R003-04 CA-02)" (($coordList.Status -eq 200) -and ($outOfScope.Count -eq 0) -and ($coordItems.Count -eq $expectedCoord) -and ($coordList.Headers['X-Total-Count'] -eq [string]$expectedCoord)) "esperado $expectedCoord, itens $($coordItems.Count), fora do alcance $($outOfScope.Count), X-Total-Count $($coordList.Headers['X-Total-Count'])"
+    $coordFilter = Invoke-SmokeHttp -Method GET -Path '/employees?department=Arquitetura' -BearerToken $sCoord.accessToken
+    Write-Check '9b.' 'COORD-T com department=Arquitetura -> [] e X-Total-Count 0: filtro não amplia o alcance (R003-04 CA-05)' (($coordFilter.Status -eq 200) -and ($coordFilter.Body.Trim() -eq '[]') -and ($coordFilter.Headers['X-Total-Count'] -eq '0')) "status $($coordFilter.Status), X-Total-Count $($coordFilter.Headers['X-Total-Count'])"
+    $coordSeesTmA = Invoke-SmokeHttp -Method GET -Path "/employees/$($tmA.id)" -BearerToken $sCoord.accessToken
+    Write-Check '9b.' 'COORD-T consulta TM-A (outro departamento) -> 404 idêntico ao de inexistente (R003-02 CA-02, CA-04)' ((Test-Problem $coordSeesTmA 404) -and ((Get-ProblemSummary $coordSeesTmA) -ceq (Get-ProblemSummary $nf404))) (Get-ProblemSummary $coordSeesTmA)
+    $coordDelTmA = Invoke-SmokeHttp -Method DELETE -Path "/employees/$($tmA.id)" -BearerToken $sCoord.accessToken
+    Write-Check '9b.' 'COORD-T exclui TM-A -> 404 (R003-11 CA-04)' (Test-Problem $coordDelTmA 404) (Get-ProblemSummary $coordDelTmA)
+    $coordSeesTmT = Invoke-SmokeHttp -Method GET -Path "/employees/$($tmT.id)" -BearerToken $sCoord.accessToken
+    Write-Check '9b.' 'COORD-T consulta TM-T -> 200 (R003-02 CA-02)' ($coordSeesTmT.Status -eq 200) "status $($coordSeesTmT.Status)"
+    $coordPostCoord = Invoke-SmokeHttp -Method POST -Path '/employees' -BearerToken $sCoord.accessToken -JsonBody (New-EmployeeBody -Name 'Outro Coord S3' -Email "smoke.s3.outrocoord@$Domain" -Department 'Tecnologia' -Role 'COORD')
+    Write-Check '9b.' 'COORD-T cadastra COORD -> 403 (R003-06 CA-03)' (Test-Problem $coordPostCoord 403) (Get-ProblemSummary $coordPostCoord)
+    $coordPostDup = Invoke-SmokeHttp -Method POST -Path '/employees' -BearerToken $sCoord.accessToken -JsonBody (New-EmployeeBody -Name 'Duplicado S3' -Email $tmA.email -Department 'Arquitetura' -Role 'TEAM_MEMBER')
+    Write-Check '9b.' 'COORD-T cadastra em Arquitetura com e-mail já usado -> 403, não 409 (R003-03 CA-04)' (Test-Problem $coordPostDup 403) (Get-ProblemSummary $coordPostDup)
+    $coordPostOk = Invoke-SmokeHttp -Method POST -Path '/employees' -BearerToken $sCoord.accessToken -JsonBody (New-EmployeeBody -Name 'Membro Novo S3' -Email "smoke.s3.membronovo@$Domain" -Department 'Tecnologia' -Role 'TEAM_MEMBER')
+    $tmNew = $null
+    if ($coordPostOk.Status -eq 201) { $tmNew = Read-EmployeeWithPassword $coordPostOk }
+    Write-Check '9b.' 'COORD-T cadastra TEAM_MEMBER em Tecnologia -> 201 com senha temporária (R003-06 CA-02)' (($null -ne $tmNew) -and (Test-TemporaryPasswordFormat $tmNew.TemporaryPassword)) $(if ($tmNew) { Format-EmployeeSafe $tmNew } else { Get-ProblemSummary $coordPostOk })
+    $coordPromote = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($tmT.id)" -BearerToken $sCoord.accessToken -JsonBody @{ role = 'COORD' }
+    Write-Check '9b.' 'COORD-T promove TM-T a COORD -> 403 (R003-09 CA-03)' (Test-Problem $coordPromote 403) (Get-ProblemSummary $coordPromote)
+    $coordSelfMixed = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($coordT.id)" -BearerToken $sCoord.accessToken -JsonBody ([ordered]@{ name = 'Coord Misto S3'; department = 'Arquitetura' })
+    $coordAfterMixed = (Invoke-SmokeHttp -Method GET -Path "/employees/$($coordT.id)").Body | ConvertFrom-Json
+    Write-Check '9b.' 'COORD-T muda o próprio nome e departamento juntos -> 403 e nada muda (R003-10 CA-01)' ((Test-Problem $coordSelfMixed 403) -and ($coordAfterMixed.name -ceq $coordT.name) -and ($coordAfterMixed.department -ceq 'Tecnologia')) "$(Get-ProblemSummary $coordSelfMixed); depois: name '$($coordAfterMixed.name)', department $($coordAfterMixed.department)"
+    $coordSelfName = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($coordT.id)" -BearerToken $sCoord.accessToken -JsonBody ([ordered]@{ name = 'Coord Renomeado S3'; department = 'Tecnologia' })
+    $csn = $null
+    if ($coordSelfName.Status -eq 200) { $csn = $coordSelfName.Body | ConvertFrom-Json }
+    Write-Check '9b.' 'COORD-T muda o próprio nome com departamento igual ao atual -> 200 com o registro (R003-09 CA-05, R003-10 CA-02)' (($null -ne $csn) -and ($csn.name -ceq 'Coord Renomeado S3') -and ($csn.department -ceq 'Tecnologia')) $(if ($csn) { "status 200, name '$($csn.name)'" } else { Get-ProblemSummary $coordSelfName })
+    $coordDelSelf = Invoke-SmokeHttp -Method DELETE -Path "/employees/$($coordT.id)" -BearerToken $sCoord.accessToken
+    Write-Check '9b.' 'COORD-T exclui a si mesmo -> 403 (R003-11 CA-02)' (Test-Problem $coordDelSelf 403) (Get-ProblemSummary $coordDelSelf)
+    $coordResetSelf = Invoke-SmokeHttp -Method POST -Path "/employees/$($coordT.id)/password-reset" -BearerToken $sCoord.accessToken
+    Write-Check '9b.' 'COORD-T redefine a própria senha pela rota de redefinição -> 403 (R003-13 CA-04)' (Test-Problem $coordResetSelf 403) (Get-ProblemSummary $coordResetSelf)
+
+    if ($null -ne $tmNew) {
+        $tmNewLogin = Invoke-SmokeHttp -Method POST -Path '/auth/login' -JsonBody @{ id = $tmNew.id; password = $tmNew.TemporaryPassword } -NoAuth
+        $tmNewToken = $null
+        if ($tmNewLogin.Status -eq 200) { $tmNewToken = Read-TokenResponse $tmNewLogin }
+        $reset = Invoke-SmokeHttp -Method POST -Path "/employees/$($tmNew.id)/password-reset" -BearerToken $sCoord.accessToken
+        $resetObj = $null
+        if ($reset.Status -eq 200) { $resetObj = Read-EmployeeWithPassword $reset }
+        Write-Check '9b.' 'COORD-T redefine a senha do TEAM_MEMBER que cadastrou -> 200 com nova senha temporária e no-store (R003-13 CA-01)' (($null -ne $resetObj) -and (Test-TemporaryPasswordFormat $resetObj.TemporaryPassword) -and ($resetObj.TemporaryPassword -cne $tmNew.TemporaryPassword) -and ($reset.Headers['Cache-Control'] -match 'no-store')) $(if ($resetObj) { "status 200, $(Format-EmployeeSafe $resetObj), Cache-Control '$($reset.Headers['Cache-Control'])'" } else { Get-ProblemSummary $reset })
+        if ($null -ne $tmNewToken) {
+            $revoked = Invoke-SmokeHttp -Method POST -Path '/auth/logout' -BearerToken $tmNewToken.accessToken
+            $revokedRefresh = Invoke-SmokeHttp -Method POST -Path '/auth/refresh' -JsonBody @{ refreshToken = $tmNewToken.refreshToken } -NoAuth
+            Write-Check '9b.' 'sessão do alvo aberta antes da redefinição: access e refresh -> 401 (R003-13 CA-03)' ((Test-Problem $revoked 401) -and (Test-Problem $revokedRefresh 401)) "access: $($revoked.Status), refresh: $($revokedRefresh.Status)"
+        }
+        $coordStill = Invoke-SmokeHttp -Method GET -Path '/employees?size=1' -BearerToken $sCoord.accessToken
+        Write-Check '9b.' 'sessão de quem redefiniu continua válida (R003-13 CA-07)' ($coordStill.Status -eq 200) "status $($coordStill.Status)"
+        $oldTemp = Invoke-SmokeHttp -Method POST -Path '/auth/login' -JsonBody @{ id = $tmNew.id; password = $tmNew.TemporaryPassword } -NoAuth
+        Write-Check '9b.' 'login com a senha anterior à redefinição -> 401 (R003-13 CA-02)' (Test-Problem $oldTemp 401) (Get-ProblemSummary $oldTemp)
+        if ($null -ne $resetObj) {
+            $newTemp = Invoke-SmokeHttp -Method POST -Path '/auth/login' -JsonBody @{ id = $tmNew.id; password = $resetObj.TemporaryPassword } -NoAuth
+            $nt = $null
+            if ($newTemp.Status -eq 200) { $nt = Read-TokenResponse $newTemp }
+            Write-Check '9b.' 'login com a nova senha temporária -> 200 com troca obrigatória (R003-13 CA-02, R003-14 CA-01)' (($null -ne $nt) -and ($nt.passwordChangeRequired -eq $true)) "status $($newTemp.Status)"
+        }
+    }
+
+    # MANAGER (R003-09 CA-01 a CA-04, R003-11 CA-03, R003-12, R003-08)
+    $mgrSeesMgrA = Invoke-SmokeHttp -Method GET -Path "/employees/$($mgrA.id)" -BearerToken $sMgr.accessToken
+    Write-Check '9b.' 'MGR-T consulta MGR-A -> 200 (vê todos os ativos, R003-02 CA-03)' ($mgrSeesMgrA.Status -eq 200) "status $($mgrSeesMgrA.Status)"
+    $mgrDelMgrA = Invoke-SmokeHttp -Method DELETE -Path "/employees/$($mgrA.id)" -BearerToken $sMgr.accessToken
+    Write-Check '9b.' 'MGR-T exclui MGR-A -> 403 (R003-11 CA-03)' (Test-Problem $mgrDelMgrA 403) (Get-ProblemSummary $mgrDelMgrA)
+    $mgrPatchMgrA = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($mgrA.id)" -BearerToken $sMgr.accessToken -JsonBody @{ name = 'Gerente Alterado S3' }
+    Write-Check '9b.' 'MGR-T altera o nome de MGR-A -> 403 (R003-09 CA-01)' (Test-Problem $mgrPatchMgrA 403) (Get-ProblemSummary $mgrPatchMgrA)
+    $mgrPromote = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($coordT.id)" -BearerToken $sMgr.accessToken -JsonBody @{ role = 'MANAGER' }
+    Write-Check '9b.' 'MGR-T promove COORD-T a MANAGER -> 403 (R003-09 CA-04)' (Test-Problem $mgrPromote 403) (Get-ProblemSummary $mgrPromote)
+    $mgrPostMgr = Invoke-SmokeHttp -Method POST -Path '/employees' -BearerToken $sMgr.accessToken -JsonBody (New-EmployeeBody -Name 'Outro Gerente S3' -Email "smoke.s3.outrogerente@$Domain" -Department 'Tecnologia' -Role 'MANAGER')
+    Write-Check '9b.' 'MGR-T cadastra MANAGER -> 403 (R003-06 CA-04)' (Test-Problem $mgrPostMgr 403) (Get-ProblemSummary $mgrPostMgr)
+    $mgrSelfRole = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($mgrT.id)" -BearerToken $sMgr.accessToken -JsonBody @{ role = 'COORD' }
+    Write-Check '9b.' 'MGR-T muda o próprio cargo -> 403 (R003-09 CA-07)' (Test-Problem $mgrSelfRole 403) (Get-ProblemSummary $mgrSelfRole)
+    $mgrEmpty = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($tmA.id)" -BearerToken $sMgr.accessToken -JsonBody '{}'
+    Write-Check '9b.' 'PATCH com {} -> 400 "Informe ao menos um dos campos" (R003-08 CA-04)' ((Test-Problem $mgrEmpty 400) -and ($mgrEmpty.Body -match 'Informe ao menos um dos campos')) (Get-ProblemSummary $mgrEmpty)
+    $mgrNull = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($tmA.id)" -BearerToken $sMgr.accessToken -JsonBody '{"name":null}'
+    $mgrStatus = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($tmA.id)" -BearerToken $sMgr.accessToken -JsonBody '{"status":"INACTIVE"}'
+    Write-Check '9b.' 'PATCH com null ou com status -> 400 (R003-08 CA-02)' ((Test-Problem $mgrNull 400) -and (Test-Problem $mgrStatus 400)) "null: $($mgrNull.Status), status: $($mgrStatus.Status)"
+    $mgrDupEmail = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($tmA.id)" -BearerToken $sMgr.accessToken -JsonBody @{ email = $tmT.email.ToUpperInvariant() }
+    Write-Check '9b.' 'MGR-T muda o e-mail de TM-A para um já usado -> 409 (R003-03 CA-05)' (Test-Problem $mgrDupEmail 409) (Get-ProblemSummary $mgrDupEmail)
+    $mgrTransfer = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($tmA.id)" -BearerToken $sMgr.accessToken -JsonBody ([ordered]@{ department = 'E-commerce'; email = " Smoke.S3.TMA.Nova@$($Domain.ToUpperInvariant()) " })
+    $mt = $null
+    if ($mgrTransfer.Status -eq 200) { $mt = $mgrTransfer.Body | ConvertFrom-Json }
+    Write-Check '9b.' 'MGR-T transfere TM-A e troca o e-mail -> 200, e-mail normalizado (R003-09 CA-02, R003-08 CA-01 e CA-06)' (($null -ne $mt) -and ($mt.department -ceq 'E-commerce') -and ($mt.email -ceq "smoke.s3.tma.nova@$Domain") -and ($mt.name -ceq $tmA.name)) $(if ($mt) { "status 200, department $($mt.department), email $($mt.email)" } else { Get-ProblemSummary $mgrTransfer })
+    $mgrDelTmA = Invoke-SmokeHttp -Method DELETE -Path "/employees/$($tmA.id)" -BearerToken $sMgr.accessToken
+    Write-Check '9b.' 'MGR-T exclui TM-A -> 204 (R003-11 CA-01)' ($mgrDelTmA.Status -eq 204) "status $($mgrDelTmA.Status)"
+    $getInactive = Invoke-SmokeHttp -Method GET -Path "/employees/$($tmA.id)"
+    Write-Check '9b.' 'GET de inativo, mesmo pelo ADMIN -> 404 (R003-02 CA-05)' (Test-Problem $getInactive 404) (Get-ProblemSummary $getInactive)
+    $tmReact = Invoke-SmokeHttp -Method POST -Path "/employees/$($tmA.id)/reactivate" -BearerToken $sTm.accessToken
+    Write-Check '9b.' 'TM-T reativa TM-A -> 404 (R003-12 CA-06)' (Test-Problem $tmReact 404) (Get-ProblemSummary $tmReact)
+    $react = Invoke-SmokeHttp -Method POST -Path "/employees/$($tmA.id)/reactivate" -BearerToken $sMgr.accessToken
+    $ro = $null
+    if ($react.Status -eq 200) { $ro = Read-EmployeeWithPassword $react }
+    Write-Check '9b.' 'MGR-T reativa TM-A -> 200, mesma funcional, ACTIVE, nova senha temporária e no-store (R003-12 CA-01)' (($null -ne $ro) -and ($ro.id -eq $tmA.id) -and ($ro.status -ceq 'ACTIVE') -and ($ro.department -ceq 'E-commerce') -and (Test-TemporaryPasswordFormat $ro.TemporaryPassword) -and ($react.Headers['Cache-Control'] -match 'no-store')) $(if ($ro) { "status 200, $(Format-EmployeeSafe $ro), Cache-Control '$($react.Headers['Cache-Control'])'" } else { Get-ProblemSummary $react })
+    $reactAgain = Invoke-SmokeHttp -Method POST -Path "/employees/$($tmA.id)/reactivate" -BearerToken $sMgr.accessToken
+    Write-Check '9b.' 'reativar de novo (já ativo) -> 409 "O funcionário já está ativo." (R003-12 CA-03)' ((Test-Problem $reactAgain 409) -and ($reactAgain.Body -match 'já está ativo')) (Get-ProblemSummary $reactAgain)
+    $reactSelf = Invoke-SmokeHttp -Method POST -Path "/employees/$($mgrT.id)/reactivate" -BearerToken $sMgr.accessToken
+    Write-Check '9b.' 'MGR-T reativa a si mesmo -> 403, não 409 (R003-12 CA-04)' (Test-Problem $reactSelf 403) (Get-ProblemSummary $reactSelf)
+    if ($null -ne $ro) {
+        $oldLogin = Invoke-SmokeHttp -Method POST -Path '/auth/login' -JsonBody @{ id = $tmA.id; password = $tmA.TemporaryPassword } -NoAuth
+        $newLogin = Invoke-SmokeHttp -Method POST -Path '/auth/login' -JsonBody @{ id = $tmA.id; password = $ro.TemporaryPassword } -NoAuth
+        $nl = $null
+        if ($newLogin.Status -eq 200) { $nl = Read-TokenResponse $newLogin }
+        Write-Check '9b.' 'reativado: senha anterior -> 401; nova senha temporária -> 200 com troca obrigatória (R003-12 CA-02)' ((Test-Problem $oldLogin 401) -and ($null -ne $nl) -and ($nl.passwordChangeRequired -eq $true)) "anterior: $($oldLogin.Status), nova: $($newLogin.Status)"
+    }
+
+    # R003-15: rebaixar COORD-T vale na próxima requisição, com o mesmo access token
+    $demote = Invoke-SmokeHttp -Method PATCH -Path "/employees/$($coordT.id)" -JsonBody @{ role = 'TEAM_MEMBER' }
+    Write-Check '9b.' 'ADMIN rebaixa COORD-T a TEAM_MEMBER -> 200 (R003-09 CA-04)' ($demote.Status -eq 200) "status $($demote.Status)"
+    $oldTokenGet = Invoke-SmokeHttp -Method GET -Path "/employees/$($tmT.id)" -BearerToken $sCoord.accessToken
+    $oldTokenPost = Invoke-SmokeHttp -Method POST -Path '/employees' -BearerToken $sCoord.accessToken -JsonBody (New-EmployeeBody -Name 'Depois Rebaixado S3' -Email "smoke.s3.depoisrebaixado@$Domain" -Department 'Tecnologia' -Role 'TEAM_MEMBER')
+    Write-Check '9b.' 'com o token antigo, o ex-COORD recebe 404 no GET de TM-T e 403 no POST (R003-15 CA-02, Dúvida 5: sessão continua)' ((Test-Problem $oldTokenGet 404) -and (Test-Problem $oldTokenPost 403)) "GET: $($oldTokenGet.Status), POST: $($oldTokenPost.Status)"
+
     # ---- 10. OpenAPI
-    Write-Section '10. OpenAPI e Swagger UI (R001-14 CA-01, R002-22 CA-03, R002-26 CA-01)'
+    Write-Section '10. OpenAPI e Swagger UI (R001-14 CA-01, R002-22 CA-03, R002-26 CA-01, R003-21 CA-01)'
     $docs = Invoke-SmokeHttp -Method GET -Path '/v3/api-docs' -NoAuth
     Write-Check '10.' '/v3/api-docs responde 200 sem token' ($docs.Status -eq 200) "status $($docs.Status)"
     if ($docs.Status -eq 200) {
         $api = $docs.Body | ConvertFrom-Json
+        $employeePaths = @('/employees', '/employees/{id}', '/employees/{id}/reactivate', '/employees/{id}/password-reset')
+        $ops = @()
+        foreach ($ep in $employeePaths) {
+            $node = $api.paths.$ep
+            if ($null -ne $node) { $ops += @($node.PSObject.Properties.Name | Where-Object { @('get', 'post', 'put', 'patch', 'delete') -contains $_ } | ForEach-Object { "$($_.ToUpper()) $ep" }) }
+        }
+        $expectedOps = @('POST /employees', 'GET /employees', 'GET /employees/{id}', 'PATCH /employees/{id}', 'DELETE /employees/{id}', 'POST /employees/{id}/reactivate', 'POST /employees/{id}/password-reset')
+        $opsOk = ($ops.Count -eq $expectedOps.Count) -and (@($expectedOps | Where-Object { $ops -notcontains $_ }).Count -eq 0)
+        Write-Check '10.' '7 operações de /employees: POST, GET; GET, PATCH e DELETE por id; reativação; redefinição (R003-21 CA-01)' $opsOk ("operações: " + ($ops -join ', '))
+        function Get-ResponseCodes { param([object]$Operation) if ($null -eq $Operation) { return @() } return @($Operation.responses.PSObject.Properties.Name) }
         $coll = $api.paths.'/employees'
         $item = $api.paths.'/employees/{id}'
-        $ops = @()
-        if ($null -ne $coll) { $ops += @($coll.PSObject.Properties.Name | ForEach-Object { "$($_.ToUpper()) /employees" }) }
-        if ($null -ne $item) { $ops += @($item.PSObject.Properties.Name | ForEach-Object { "$($_.ToUpper()) /employees/{id}" }) }
-        $opsOk = ($null -ne $coll.post) -and ($null -ne $coll.get) -and ($null -ne $item.delete) -and ($ops.Count -eq 3)
-        Write-Check '10.' '3 operações: POST e GET /employees, DELETE /employees/{id}' $opsOk ("operações: " + ($ops -join ', '))
-        $postResp = @(); $getResp = @(); $delResp = @()
-        if ($null -ne $coll.post) { $postResp = @($coll.post.responses.PSObject.Properties.Name) }
-        if ($null -ne $coll.get) { $getResp = @($coll.get.responses.PSObject.Properties.Name) }
-        if ($null -ne $item.delete) { $delResp = @($item.delete.responses.PSObject.Properties.Name) }
-        $errOk = (($postResp -contains '400') -and ($postResp -contains '409') -and ($getResp -contains '400') -and ($delResp -contains '404') -and ($delResp -contains '409'))
-        Write-Check '10.' 'respostas de erro documentadas (POST 400/409, GET 400, DELETE 404/409)' $errOk ("POST: " + ($postResp -join ',') + " | GET: " + ($getResp -join ',') + " | DELETE: " + ($delResp -join ','))
+        $postResp = Get-ResponseCodes $coll.post
+        $getResp = Get-ResponseCodes $coll.get
+        $getIdResp = Get-ResponseCodes $item.get
+        $patchResp = Get-ResponseCodes $item.patch
+        $delResp = Get-ResponseCodes $item.delete
+        $reactResp = Get-ResponseCodes $api.paths.'/employees/{id}/reactivate'.post
+        $resetResp = Get-ResponseCodes $api.paths.'/employees/{id}/password-reset'.post
+        function Test-Codes { param([string[]]$Have, [string[]]$Need) return (@($Need | Where-Object { $Have -notcontains $_ }).Count -eq 0) }
+        $errOk = (Test-Codes $postResp @('201', '400', '401', '403', '409')) -and (Test-Codes $getResp @('400', '401')) -and (Test-Codes $getIdResp @('200', '401', '404')) -and (Test-Codes $patchResp @('200', '400', '401', '403', '404', '409')) -and (Test-Codes $delResp @('204', '401', '403', '404', '409')) -and (Test-Codes $reactResp @('200', '401', '403', '404', '409')) -and (Test-Codes $resetResp @('200', '401', '403', '404'))
+        Write-Check '10.' 'respostas documentadas: POST 201/400/401/403/409; GET 400/401; GET id 200/401/404; PATCH 200/400/401/403/404/409; DELETE 204/401/403/404/409; reativação 200/401/403/404/409; redefinição 200/401/403/404' $errOk ("POST: " + ($postResp -join ',') + " | GET: " + ($getResp -join ',') + " | GET id: " + ($getIdResp -join ',') + " | PATCH: " + ($patchResp -join ',') + " | DELETE: " + ($delResp -join ',') + " | reativação: " + ($reactResp -join ',') + " | redefinição: " + ($resetResp -join ','))
+        $tempDoc = $docs.Body -match '"temporaryPassword"'
+        Write-Check '10.' 'esquema com temporaryPassword documentado (R003-21 CA-01)' $tempDoc "temporaryPassword no documento: $tempDoc"
         $problemRef = $docs.Body -match '"#/components/schemas/ProblemDetail"'
         Write-Check '10.' 'erros referenciam o esquema ProblemDetail' $problemRef "ProblemDetail referenciado: $problemRef"
         $authPaths = @('/auth/login', '/auth/refresh', '/auth/logout', '/auth/change-password')
@@ -680,16 +935,15 @@ try {
     $allLocal = ($hostIps.Count -gt 0) -and (@($hostIps | Where-Object { $_ -notmatch '->127\.0\.0\.1:' }).Count -eq 0)
     Write-Check '12.' 'docker inspect PortBindings só com HostIp 127.0.0.1' $allLocal ("bindings: " + ($hostIps -join ', '))
 
-    # ---- 12b. Porta da aplicação (T28 da spec 001, item 4; continua até o fim da spec 003)
-    Write-Section '12b. Porta da aplicação publicada só em 127.0.0.1 até a spec 003 (R001-15 CA-04)'
-    $appPort = (@(Invoke-Compose -Arguments @('port', 'app', '8080')) | ForEach-Object { "$_" }) -join ' '
-    Write-Check '12b.' 'docker compose port app 8080 em 127.0.0.1' ($appPort -match "^127\.0\.0\.1:$($env:APP_PORT)$") "port: $appPort"
+    # ---- 12b. Porta da aplicação: todas as interfaces a partir da spec 003 (R003-20; antes, R001-15 CA-04)
+    Write-Section '12b. Porta da aplicação publicada em todas as interfaces (R003-20 CA-01)'
     $appBindingsJson = (& docker inspect --format '{{json .HostConfig.PortBindings}}' $appContainer) -join ''
     $appBindings = $appBindingsJson | ConvertFrom-Json
     $appHostIps = @()
     foreach ($p in $appBindings.PSObject.Properties) { foreach ($b in @($p.Value)) { $appHostIps += "$($p.Name)->$($b.HostIp):$($b.HostPort)" } }
-    $appAllLocal = ($appHostIps.Count -gt 0) -and (@($appHostIps | Where-Object { $_ -notmatch '->127\.0\.0\.1:' }).Count -eq 0)
-    Write-Check '12b.' 'docker inspect PortBindings da aplicação só com HostIp 127.0.0.1' $appAllLocal ("bindings: " + ($appHostIps -join ', '))
+    # HostIp vazio (ou 0.0.0.0/::) = todas as interfaces; nenhuma publicação restrita a 127.0.0.1.
+    $appAllInterfaces = ($appHostIps.Count -gt 0) -and (@($appHostIps | Where-Object { $_ -notmatch "->(|0\.0\.0\.0|::):$($env:APP_PORT)$" }).Count -eq 0)
+    Write-Check '12b.' 'docker inspect PortBindings da aplicação sem HostIp (todas as interfaces)' $appAllInterfaces ("bindings: " + ($appHostIps -join ', '))
 
     # ---- 12c. Rota inexistente, método não aceito e URL recusada
     Write-Section '12c. 404, 405, 401 por padrão e 400 do firewall (R001-12 CA-03, R002-22)'
@@ -697,8 +951,11 @@ try {
     Write-Check '12c.' 'GET /inexistente com Bearer -> 404 problem+json "Recurso não encontrado"' (($nf.Status -eq 404) -and ($nf.Headers['Content-Type'] -like 'application/problem+json*') -and ($nf.Body -match 'Recurso não encontrado')) "status $($nf.Status), corpo $($nf.Body)"
     $nfNoAuth = Invoke-SmokeHttp -Method GET -Path '/inexistente' -NoAuth
     Write-Check '12c.' 'GET /inexistente sem token -> 401 (negação por padrão, Dúvida 1 do design)' (Test-Problem $nfNoAuth 401) (Get-ProblemSummary $nfNoAuth)
-    $na = Invoke-SmokeHttp -Method GET -Path '/employees/123456789'
-    Write-Check '12c.' 'GET /employees/{id} com Bearer -> 405 problem+json "Método não permitido" com Allow: DELETE' (($na.Status -eq 405) -and ($na.Headers['Content-Type'] -like 'application/problem+json*') -and ($na.Body -match 'Método não permitido') -and ($na.Headers['Allow'] -match 'DELETE') -and ($na.Headers['Allow'] -notmatch 'GET')) "status $($na.Status), Allow $($na.Headers['Allow']), corpo $($na.Body)"
+    # Spec 003: GET /employees/{id} passou a existir (R003-05 CA-04); o 405 agora vale para PUT.
+    $na = Invoke-SmokeHttp -Method PUT -Path '/employees/123456789' -JsonBody @{ name = 'Qualquer' }
+    Write-Check '12c.' 'PUT /employees/{id} com Bearer -> 405 problem+json "Método não permitido" com Allow: GET, PATCH, DELETE' (($na.Status -eq 405) -and ($na.Headers['Content-Type'] -like 'application/problem+json*') -and ($na.Body -match 'Método não permitido') -and ($na.Headers['Allow'] -match 'GET') -and ($na.Headers['Allow'] -match 'PATCH') -and ($na.Headers['Allow'] -match 'DELETE')) "status $($na.Status), Allow $($na.Headers['Allow']), corpo $($na.Body)"
+    $gid = Invoke-SmokeHttp -Method GET -Path '/employees/123456789'
+    Write-Check '12c.' 'GET /employees/{id} inexistente -> 404 "Funcionário não encontrado." (não mais 405; R003-05 CA-04)' ((Test-Problem $gid 404) -and ($gid.Body -match 'Funcionário não encontrado')) (Get-ProblemSummary $gid)
     $semi = Invoke-SmokeHttp -Method GET -Path '/employees;x=1'
     Write-Check '12c.' "';' na URL -> 400 problem+json do firewall, sem ecoar a URI" ((Test-Problem $semi 400) -and ($semi.Body -notmatch 'x=1')) (Get-ProblemSummary $semi)
 
@@ -748,12 +1005,12 @@ try {
     $finalLog = (Invoke-Compose -Arguments @('logs', '--no-color', 'app')) -join "`n"
     $emailHits = [regex]::Matches($finalLog, [regex]::Escape("@$Domain"), 'IgnoreCase').Count
     Write-Check '13.' "logs não contêm '@$Domain'" ($emailHits -eq 0) "ocorrências: $emailHits"
-    $smokeHits = [regex]::Matches($finalLog, 'smoke\.(e\d{2}|paralelo|troca)', 'IgnoreCase').Count
+    $smokeHits = [regex]::Matches($finalLog, 'smoke\.(e\d{2}|paralelo|troca|s3)', 'IgnoreCase').Count
     Write-Check '13.' 'logs não contêm a parte local dos e-mails cadastrados' ($smokeHits -eq 0) "ocorrências: $smokeHits"
     $pwdHit = $finalLog.Contains($env:POSTGRES_PASSWORD)
     Write-Check '13.' 'logs não contêm a senha do banco (valor não exibido)' (-not $pwdHit) "encontrada: $pwdHit"
     $secretHits = @($script:Secrets | Where-Object { -not [string]::IsNullOrEmpty($_) -and $finalLog.Contains($_) }).Count
-    Write-Check '13.' "logs não contêm senhas do ADMIN, tokens nem a chave do JWT ($($script:Secrets.Count) valores conferidos, não exibidos)" ($secretHits -eq 0) "encontrados: $secretHits"
+    Write-Check '13.' "logs não contêm senhas do ADMIN e dos funcionários, senhas temporárias, tokens nem a chave do JWT ($($script:Secrets.Count) valores conferidos, não exibidos; R003-18 CA-02)" ($secretHits -eq 0) "encontrados: $secretHits"
     $hashHits = [regex]::Matches($finalLog, '\$2[aby]\$\d{2}\$').Count
     Write-Check '13.' 'logs sem hash BCrypt' ($hashHits -eq 0) "ocorrências: $hashHits"
     $detailHits = [regex]::Matches($finalLog, 'Key \(').Count

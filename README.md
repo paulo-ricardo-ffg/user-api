@@ -1,15 +1,15 @@
 # user-api: gestão de colaboradores
 
-API REST interna de um banco **fictício** para cadastrar, listar e desativar colaboradores (funcionários). Solução de desafio técnico, feita com DDD, arquitetura hexagonal e desenvolvimento guiado por especificação (SDD).
+API REST interna de um banco **fictício** para cadastrar, consultar, alterar, desativar e reativar colaboradores (funcionários), com autenticação e permissões por cargo e departamento. Solução de desafio técnico, feita com DDD, arquitetura hexagonal e desenvolvimento guiado por especificação (SDD).
 
-- **Versão atual:** Fase 3 em andamento: specs `docs/sdd/specs/001-cadastro-funcionarios/` (cadastro) e `docs/sdd/specs/002-contas-autenticacao/` (contas e autenticação).
-- **Atualizado em:** 30/11/2026.
+- **Versão atual:** Fase 3 em andamento: specs `docs/sdd/specs/001-cadastro-funcionarios/` (cadastro), `docs/sdd/specs/002-contas-autenticacao/` (contas e autenticação) e `docs/sdd/specs/003-autorizacao-operacoes/` (autorização e operações).
+- **Atualizado em:** 01/12/2026.
 - Todos os nomes, e-mails e senhas deste documento são **fictícios**.
 
 > [!WARNING]
-> **A API exige autenticação** (login com funcional e senha, `Authorization: Bearer <access token>`), mas **ainda não tem autorização por cargo e departamento**: nesta versão, qualquer conta autenticada e sem troca de senha pendente lista, cadastra e exclui funcionários. As regras de permissão entram na spec `003`.
+> **A API exige autenticação** (login com funcional e senha, `Authorization: Bearer <access token>`) **e aplica as permissões por cargo e departamento** (ver [Permissões por cargo](#permissões-por-cargo)).
 >
-> Por isso, o `docker-compose.yml` continua publicando as portas da aplicação e do banco **somente em `127.0.0.1`** (não ficam acessíveis pela rede) até o fim da spec `003`. Não altere isso.
+> O `docker-compose.yml` publica a porta da aplicação **em todas as interfaces** do computador (acessível pela rede local); a porta do banco continua **só em `127.0.0.1`**. A aplicação fala HTTP puro: tokens e senhas temporárias trafegam no corpo das respostas, então, fora do ambiente local, use-a apenas atrás de um proxy com TLS (HTTPS).
 
 ## Sumário
 1. [Tecnologias](#tecnologias)
@@ -19,15 +19,17 @@ API REST interna de um banco **fictício** para cadastrar, listar e desativar co
 5. [Executar localmente (banco no Docker)](#executar-localmente-banco-no-docker)
 6. [Variáveis de ambiente](#variáveis-de-ambiente)
 7. [Autenticação](#autenticação)
-8. [Testes e cobertura](#testes-e-cobertura)
-9. [Teste de fumaça](#teste-de-fumaça)
-10. [Swagger UI e OpenAPI](#swagger-ui-e-openapi)
-11. [Exemplos de chamada](#exemplos-de-chamada)
-12. [Diferenças em relação ao enunciado](#diferenças-em-relação-ao-enunciado)
-13. [Arquitetura](#arquitetura)
-14. [Decisões registradas](#decisões-registradas)
-15. [Limitações conhecidas](#limitações-conhecidas)
-16. [Uso de IA](#uso-de-ia)
+8. [Permissões por cargo](#permissões-por-cargo)
+9. [Senha temporária e primeiro acesso](#senha-temporária-e-primeiro-acesso)
+10. [Testes e cobertura](#testes-e-cobertura)
+11. [Teste de fumaça](#teste-de-fumaça)
+12. [Swagger UI e OpenAPI](#swagger-ui-e-openapi)
+13. [Exemplos de chamada](#exemplos-de-chamada)
+14. [Diferenças em relação ao enunciado](#diferenças-em-relação-ao-enunciado)
+15. [Arquitetura](#arquitetura)
+16. [Decisões registradas](#decisões-registradas)
+17. [Limitações conhecidas](#limitações-conhecidas)
+18. [Uso de IA](#uso-de-ia)
 
 ## Tecnologias
 | Item | Versão | Onde está definido |
@@ -112,7 +114,8 @@ docker compose up --build
 
 - O Compose para com erro se `POSTGRES_USER`, `POSTGRES_PASSWORD` ou `APP_SECURITY_JWT_PRIVATE_KEY` não estiverem definidos (`${VAR:?...}` no `docker-compose.yml`).
 - A aplicação só sobe depois que o banco passa no healthcheck (`pg_isready`).
-- Na primeira subida, o Flyway cria as tabelas (`V1` funcionários e departamentos, `V2` e `V3` contas e sessões, em `src/main/resources/db/migration/`); o Hibernate apenas valida o schema (`ddl-auto: validate`).
+- O build da imagem instala o `unzip` só no estágio de compilação: o Maven Wrapper confere o SHA-256 do `.zip` do Maven (`distributionSha256Sum`) e, sem `unzip`, baixaria o `.tar.gz`, cujo hash é outro. A imagem final não contém o `unzip`.
+- Na primeira subida, o Flyway cria as tabelas (`V1` funcionários e departamentos, `V2` e `V3` contas e sessões, `V4` motivo de revogação por redefinição de senha, em `src/main/resources/db/migration/`); o Hibernate apenas valida o schema (`ddl-auto: validate`).
 - **Primeiro ADMIN:** se não houver conta `ADMIN` no banco, a aplicação cria uma, com funcional aleatória de 9 dígitos e a senha de `APP_SECURITY_ADMIN_INITIAL_PASSWORD`, com troca de senha obrigatória. A funcional aparece **só no log** (a senha nunca é registrada):
 
   ```powershell
@@ -121,7 +124,7 @@ docker compose up --build
   ```
 
   Se a variável estiver vazia ou fora das regras e não houver `ADMIN`, a aplicação **não sobe** e o log diz qual regra falhou (sem mostrar o valor). Depois que o `ADMIN` existe, a variável deixa de ser exigida e mudá-la não altera a senha dele.
-- Endereço da API: `http://localhost:8080` (ou a porta definida em `APP_PORT`).
+- Endereço da API: `http://localhost:8080` (ou a porta definida em `APP_PORT`). A porta é publicada em todas as interfaces do computador; o banco, só em `127.0.0.1`.
 - Para parar: `Ctrl+C` e depois `docker compose down`. O comando `docker compose down` **sem** `-v` preserva o volume `db-data` com os dados. Usar `-v` apaga o volume e todos os dados (inclusive a conta `ADMIN`).
 
 ## Executar localmente (banco no Docker)
@@ -174,7 +177,7 @@ Nenhuma senha nem chave tem valor padrão no código. O `.env.example` contém a
 | `APP_SECURITY_JWT_PRIVATE_KEY` | sim | — | Chave privada RSA (≥ 2048 bits) em PKCS#8 base64 numa linha; repassada à aplicação |
 | `APP_SECURITY_JWT_ISSUER` | não | `user-api` | Emissor (`iss`) dos tokens; repassado à aplicação |
 | `APP_SECURITY_ADMIN_INITIAL_PASSWORD` | só sem `ADMIN` no banco | vazio | Senha inicial do primeiro `ADMIN`; repassada à aplicação |
-| `APP_PORT` | não | `8080` | Porta da aplicação no host (sempre em `127.0.0.1` até a spec 003) |
+| `APP_PORT` | não | `8080` | Porta da aplicação no host (todas as interfaces) |
 | `DB_HOST_PORT` | não | `5432` | Porta do banco no host (sempre em `127.0.0.1`) |
 
 Marcadores do `.env.example` para as variáveis novas:
@@ -204,7 +207,7 @@ APP_SECURITY_ADMIN_INITIAL_PASSWORD=<defina-uma-senha-de-12-a-64-caracteres>
 | `POST /auth/refresh` | pública | `{"refreshToken": "..."}` → 200 com tokens novos (o refresh anterior deixa de valer) |
 | `POST /auth/logout` | Bearer | Encerra a sessão → 204 |
 | `POST /auth/change-password` | Bearer | `{"currentPassword": "...", "newPassword": "..."}` → 204; encerra **todas** as sessões da conta |
-| `/employees` | Bearer | Rotas da spec 001 |
+| `/employees` e subrotas | Bearer + permissões por cargo | Ver [Permissões por cargo](#permissões-por-cargo) |
 | Swagger UI e `/v3/api-docs` | públicas | Documentação |
 
 Resposta do login e do refresh (com `Cache-Control: no-store`, sem cookies):
@@ -217,14 +220,76 @@ Regras:
 - **Access token:** JWT RS256, vale até 15 minutos (`expiresIn`, em segundos), nunca além do fim da sessão. Vai no cabeçalho `Authorization: Bearer <accessToken>`.
 - **Refresh token:** opaco e rotativo; cada uso devolve um par novo. **Reutilizar** um refresh já trocado encerra a sessão inteira (401 a partir daí).
 - **Sessão:** termina 4 horas após o login (`sessionExpiresAt`); o refresh não estende esse prazo.
-- A cada requisição, a API confere no banco se a sessão continua válida: logout, troca de senha, reutilização de refresh, bloqueio e exclusão do funcionário derrubam os tokens já emitidos na hora.
-- **Troca obrigatória:** com `passwordChangeRequired = true` (primeiro login do `ADMIN`), só `POST /auth/change-password` e `POST /auth/logout` funcionam; `/employees` e o refresh respondem **403**. Depois da troca, faça login de novo.
+- A cada requisição, a API confere no banco se a sessão continua válida: logout, troca de senha, redefinição de senha, reutilização de refresh, bloqueio e exclusão do funcionário derrubam os tokens já emitidos na hora. O cargo e o departamento também são relidos do banco: uma promoção, um rebaixamento ou uma transferência valem já na próxima requisição, mesmo com um token emitido antes.
+- **Troca obrigatória:** com `passwordChangeRequired = true` (primeiro login do `ADMIN` e de quem recebeu uma senha temporária), só `POST /auth/change-password` e `POST /auth/logout` funcionam; `/employees` e o refresh respondem **403**. Depois da troca, faça login de novo.
 - **Senhas:** de 12 a 64 caracteres, até 72 bytes em UTF-8, diferente da atual; armazenadas com BCrypt.
 - **Bloqueio:** 5 erros de senha seguidos (no login ou na senha atual da troca) bloqueiam a conta por 15 minutos e encerram as sessões dela. O 401 do login é sempre o mesmo, sem dizer se a funcional existe, se a conta está bloqueada ou se a senha está errada.
-- **Quem consegue logar nesta versão:** só o `ADMIN`. As contas criadas no cadastro de funcionários nascem sem senha; a senha temporária e a redefinição chegam na spec 003.
+- **Quem consegue logar:** o `ADMIN` e todo funcionário ativo que recebeu uma senha temporária (no cadastro, na reativação ou numa redefinição). Ver [Senha temporária e primeiro acesso](#senha-temporária-e-primeiro-acesso).
 - Erros em Problem Details (`application/problem+json`), em português. Sem token ou com token inválido, expirado ou de sessão encerrada: **401** com `WWW-Authenticate: Bearer`. Rota inexistente sem token também dá 401 (negação por padrão).
 
 Por que os tokens vão no corpo e não em cookies: [ADR 0002](docs/adr/0002-tokens-no-corpo-da-resposta.md) (cookies e CORS serão decididos com o frontend).
+
+## Permissões por cargo
+Cargos: `TEAM_MEMBER` (membro de equipe), `COORD` (coordenador), `MANAGER` (gerente) e o `ADMIN` (administrador do sistema, que não é funcionário). Só o coordenador fica limitado ao **próprio departamento**; o gerente e o `ADMIN` alcançam todos os departamentos.
+
+Em resumo:
+- **Membro de equipe:** vê só o próprio registro e não altera nada (nem o próprio nome).
+- **Coordenador:** vê a si mesmo e os membros de equipe do **seu** departamento; cadastra, altera nome e e-mail, desativa, reativa e redefine a senha desses membros; altera o próprio nome e e-mail. Não transfere ninguém de departamento, não muda cargos e não vê outros coordenadores.
+- **Gerente:** vê todos os funcionários ativos; gerencia membros de equipe e coordenadores de qualquer departamento (inclusive transferir e trocar entre `TEAM_MEMBER` e `COORD`); altera o próprio nome, e-mail e departamento. Não gerencia outro gerente, não cria gerentes e não promove ninguém a gerente.
+- **`ADMIN`:** vê e gerencia todos, em qualquer cargo e departamento. A conta do `ADMIN` não aparece nem pode ser alterada por `/employees`.
+- **Ninguém** muda o próprio cargo, se exclui, se reativa nem redefine a própria senha por `/employees` (a própria senha muda em `POST /auth/change-password`).
+
+"Vê" = pode consultar. "Gerencia" = criar, alterar, excluir, reativar e redefinir a senha de **outra pessoa**; sobre si mesmo valem só as regras de autoedição. Na tabela, `-T` é alguém do departamento `Tecnologia` e `-A`, de `Arquitetura`; os atores são `TM-T` (membro de equipe), `COORD-T` (coordenador) e `MGR-T` (gerente), todos de `Tecnologia`. Alvos ativos, exceto onde indicado.
+
+| Alvo | `TM-T` | `COORD-T` | `MGR-T` | `ADMIN` |
+|---|---|---|---|---|
+| Si mesmo | vê; autoedição: nada | vê; autoedição: nome e e-mail | vê; autoedição: nome, e-mail e departamento | não se aplica (404) |
+| `TM-T` (outro) | 404 | vê; gerencia; não transfere; não muda cargo | vê; gerencia; transfere; cargo TM↔COORD | vê; gerencia; transfere; qualquer cargo |
+| `TM-A` | 404 | 404 | igual a `TM-T` | igual a `TM-T` |
+| `COORD-T` (outro) / `COORD-A` | 404 | 404 | vê; gerencia; transfere; cargo TM↔COORD | vê; gerencia; transfere; qualquer cargo |
+| `MGR-A` (outro) | 404 | 404 | vê; não gerencia (403) | vê; gerencia; transfere; qualquer cargo |
+| Funcional do `ADMIN` | 404 | 404 | 404 | 404 |
+
+**Cadastro (`POST /employees`):**
+
+| Novo registro | `TM-T` | `COORD-T` | `MGR-T` | `ADMIN` |
+|---|---|---|---|---|
+| `TEAM_MEMBER` em `Tecnologia` | 403 | 201 | 201 | 201 |
+| `TEAM_MEMBER` em `Arquitetura` | 403 | 403 | 201 | 201 |
+| `COORD` (qualquer departamento) | 403 | 403 | 201 | 201 |
+| `MANAGER` (qualquer departamento) | 403 | 403 | 403 | 201 |
+
+**Códigos por operação** (avaliados nesta ordem: formato da requisição → existência e visibilidade → permissão → conflito):
+
+| Operação | Não vê / inexistente | Vê, ação proibida (inclui si mesmo) | Permitida |
+|---|---|---|---|
+| `GET /employees/{id}` | 404 | — | 200 |
+| `PATCH` (cada campo que muda conforme a matriz) | 404 | 403 | 200 |
+| `DELETE` | 404 | 403 | 204 |
+| `password-reset` | 404 | 403 | 200 |
+| `reactivate`, alvo ativo | 404 | 403 | 409 |
+| `reactivate`, alvo inativo | 404 se não gerencia | — | 200 se gerencia |
+
+Inativos: `GET`, `PATCH`, `DELETE` e `password-reset` → 404 para todos; na listagem com `status=INACTIVE`, aparecem só para quem os gerencia.
+
+Outras regras:
+- **404 em vez de 403** quando a pessoa não pode ver o registro: a resposta é idêntica à de uma funcional inexistente, para não revelar quem existe.
+- **Listagem:** cada um recebe só o que pode ver; filtros nunca ampliam esse alcance, e `X-Total-Count` e `Link` contam só os registros visíveis.
+- **`PATCH` tudo ou nada:** se um único campo enviado for proibido, nada muda (403). Enviar um valor igual ao atual não conta como mudança (por exemplo, o coordenador reenviar o próprio departamento).
+- **Permissão antes de conflito:** uma operação proibida recebe 403 mesmo que também causasse 409 (por exemplo, e-mail já cadastrado).
+
+## Senha temporária e primeiro acesso
+- O cadastro (`POST /employees`, 201), a reativação (`POST /employees/{id}/reactivate`, 200) e a redefinição (`POST /employees/{id}/password-reset`, 200) devolvem o registro **e** o campo `temporaryPassword`: uma senha aleatória de 20 letras e dígitos.
+- A senha temporária aparece **uma única vez**, só nessa resposta (com `Cache-Control: no-store`). Nenhuma outra rota a mostra de novo, ela não vai para o log e o banco guarda só o hash BCrypt. Quem a recebeu entrega ao funcionário por um canal seguro; se ela se perder, é preciso redefinir a senha de novo.
+- No primeiro login com a senha temporária, a resposta traz `passwordChangeRequired: true` e o funcionário só consegue **trocar a senha** (`POST /auth/change-password`) ou sair. Depois da troca, ele faz login de novo com a senha nova.
+- A redefinição encerra na hora todas as sessões do funcionário alvo e zera tentativas erradas e bloqueio; as sessões de quem a executou continuam válidas.
+- A reativação mantém a funcional, o nome, o e-mail, o departamento e o cargo; a senha anterior à exclusão deixa de valer, e as sessões antigas continuam encerradas.
+
+```json
+{ "id": "123456789", "name": "Ana Souza", "email": "ana.souza@itau-unibanco.com.br", "department": "Tecnologia", "role": "TEAM_MEMBER", "status": "ACTIVE", "temporaryPassword": "q3YpX7mK2bN9vR4tL8wZ" }
+```
+
+(valor fictício)
 
 ## Testes e cobertura
 ```powershell
@@ -254,12 +319,13 @@ Por que os tokens vão no corpo e não em cookies: [ADR 0002](docs/adr/0002-toke
 O script `scripts/smoke-test.ps1` sobe a aplicação completa com o Docker Compose e executa chamadas reais:
 - **Autenticação (spec 002):** lê no log a funcional do primeiro `ADMIN`; confere 401 sem token; faz login com a senha inicial; confere o 403 da troca obrigatória (em `/employees` e no refresh); troca a senha; confere que o token antigo e a senha antiga deixam de valer; faz login de novo; usa **Bearer em todas as chamadas de `/employees`**; testa refresh, reutilização do refresh e logout; confere `Cache-Control: no-store` e a ausência de `Set-Cookie`.
 - **Cadastro (spec 001):** cadastro, 45 registros, paginação, filtros, ordenação, exclusão lógica, e-mail duplicado e cadastros simultâneos, OpenAPI (inclusive rotas `/auth` e esquema Bearer), 404, 405 e o 400 de URL com `;`.
-- Confere o banco com `psql`, que o container não roda como root, que as portas estão só em `127.0.0.1` e que os logs não contêm e-mails, senhas, tokens, a chave nem hashes BCrypt.
+- **Autorização e operações (spec 003):** senha temporária no cadastro (formato, `no-store`, conta com hash BCrypt e troca obrigatória); primeiro acesso de um coordenador, de um membro de equipe e de um gerente (login com a senha temporária, 403 até trocar, troca e novo login); `GET /employees/{id}`; alcance da listagem por cargo; 404 e 403 da política para cada um desses cargos; `PATCH` (tudo ou nada, `{}`, `null`, e-mail normalizado, 409); exclusão, reativação (200, 409, 403, 404) e redefinição de senha (sessões do alvo encerradas, as de quem redefiniu mantidas); rebaixamento com token antigo; `ADMIN` fora de `/employees`; OpenAPI com as rotas novas.
+- Confere o banco com `psql`, que o container não roda como root, que a porta do banco está só em `127.0.0.1` e a da aplicação em todas as interfaces, e que os logs não contêm e-mails, senhas (inclusive as temporárias), tokens, a chave nem hashes BCrypt. As senhas temporárias lidas das respostas nunca são impressas.
 
 Requisitos e comportamento:
 - Exige o **Docker Desktop** em execução.
 - Exige `POSTGRES_USER` e `POSTGRES_PASSWORD` **no ambiente da sessão** (o script não lê nem cria o `.env`). Sem elas, termina com código 2.
-- **Chave do JWT e senhas do ADMIN:** o script gera uma chave RSA de 3072 bits **só em memória** e senhas aleatórias a cada execução, sem gravar arquivo e sem exibir os valores. No fim, as variáveis da sessão voltam ao que eram antes.
+- **Chave do JWT e senhas:** o script gera uma chave RSA de 3072 bits **só em memória** e senhas aleatórias (do `ADMIN` e as novas senhas dos funcionários) a cada execução, sem gravar arquivo e sem exibir os valores. No fim, as variáveis da sessão voltam ao que eram antes.
 - Exige um ambiente do zero: se o volume `<projeto>_db-data` já existir, o script para sem alterar nada. Use outro `-ProjectName` a cada execução.
 - No fim, executa `docker compose -p <projeto> down` **sem** `-v` (o volume é preservado), a menos que você passe `-KeepRunning`.
 - Código de saída: `0` sem falhas, `1` com falhas.
@@ -289,10 +355,12 @@ Para chamar `/employees` pelo Swagger UI:
 3. Clique em **Authorize** (esquema `bearerAuth`), cole **só o token** (sem a palavra `Bearer`) e confirme.
 4. As rotas de `/employees`, `POST /auth/logout` e `POST /auth/change-password` passam a enviar `Authorization: Bearer <token>`. Quando o token expirar (15 minutos), use `POST /auth/refresh` e repita o passo 3.
 
+As respostas com senha temporária (cadastro, reativação e redefinição) aparecem no Swagger UI como qualquer resposta: não use o Swagger UI numa tela compartilhada nesses casos.
+
 ## Exemplos de chamada
 Exemplos para o PowerShell 5.1, com a aplicação em `http://localhost:8080` e o domínio de e-mail padrão.
 
-**Coleção do Insomnia:** `docs/api/user-api.insomnia.json` (formato Insomnia JSON v4) traz todas as requisições, organizadas em pastas, com os casos de sucesso e de erro: a pasta `0. Autenticação (/auth)` (login, refresh, logout e troca de senha, com 400, 401 e 403) e as pastas de `/employees`, todas com Bearer `{{ _.access_token }}`, além de exemplos de 401 (sem token, token inválido) e 403 (troca obrigatória). O ambiente traz **só marcadores**: depois de importar, preencha `admin_id` (funcional do log), `admin_password`, `new_password` e, após cada login ou refresh, `access_token` e `refresh_token`; ajuste `base_url` (há um subambiente para a porta 18080) e `employee_id` (copie o `id` devolvido pelo cadastro). O cadastro usa um e-mail fixo: na segunda execução a resposta é 409, que é o comportamento esperado.
+**Coleção do Insomnia:** `docs/api/user-api.insomnia.json` (formato Insomnia JSON v4) traz todas as requisições, organizadas em pastas, com os casos de sucesso e de erro: a pasta `0. Autenticação (/auth)` (login, refresh, logout e troca de senha, com 400, 401 e 403), as pastas de `/employees`, todas com Bearer `{{ _.access_token }}`, a pasta `6. Operações por id e permissões (spec 003)` (consulta por id, `PATCH`, reativação, redefinição de senha e exemplos de 403 e 404 da política) e exemplos de 401 (sem token, token inválido) e 403 (troca obrigatória). O ambiente traz **só marcadores**: depois de importar, preencha `admin_id` (funcional do log), `admin_password`, `new_password` e, após cada login ou refresh, `access_token` e `refresh_token`; ajuste `base_url` (há um subambiente para a porta 18080), `employee_id` (copie o `id` devolvido pelo cadastro) e, para os exemplos de permissão, `employee_access_token` (token de um funcionário que já trocou a senha) e `hidden_employee_id` (funcional que esse funcionário não vê). O cadastro usa um e-mail fixo: na segunda execução a resposta é 409, que é o comportamento esperado.
 
 ### Fluxo de autenticação (login → Bearer → refresh → logout)
 ```powershell
@@ -359,19 +427,70 @@ $resp = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/employees" -
   -ContentType 'application/json; charset=utf-8' `
   -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
 
-$resp.StatusCode            # esperado: 201
-$resp.Headers['Location']   # exemplo: /employees/123456789
+$resp.StatusCode                  # esperado: 201
+$resp.Headers['Location']         # exemplo: /employees/123456789
+$resp.Headers['Cache-Control']    # no-store
 $employee = $resp.Content | ConvertFrom-Json
-$employee
+$employee | Select-Object id, name, email, department, role, status   # sem exibir a senha temporária
+
+# Senha temporária: aparece só nesta resposta. Guarde-a numa variável e entregue-a ao funcionário por um canal seguro.
+$temporaria = $employee.temporaryPassword
 ```
 
-Resposta esperada (o `id` varia):
+Resposta esperada (o `id` e a senha variam; valores fictícios):
 
 ```json
-{ "id": "123456789", "name": "Ana Souza", "email": "ana.souza@itau-unibanco.com.br", "department": "Tecnologia", "role": "TEAM_MEMBER", "status": "ACTIVE" }
+{ "id": "123456789", "name": "Ana Souza", "email": "ana.souza@itau-unibanco.com.br", "department": "Tecnologia", "role": "TEAM_MEMBER", "status": "ACTIVE", "temporaryPassword": "q3YpX7mK2bN9vR4tL8wZ" }
 ```
 
-O cadastro também cria a conta de acesso do funcionário, com a mesma funcional e **sem senha** (o login dele só será possível a partir da spec 003). Se preferir só o corpo, use `Invoke-RestMethod` com os mesmos parâmetros (sem `-UseBasicParsing`).
+O cadastro também cria a conta de acesso do funcionário, com a mesma funcional, o hash da senha temporária e a troca de senha obrigatória. Quem pode cadastrar o quê está em [Permissões por cargo](#permissões-por-cargo). Se preferir só o corpo, use `Invoke-RestMethod` com os mesmos parâmetros (sem `-UseBasicParsing`).
+
+### Primeiro acesso do funcionário (senha temporária → troca → novo login)
+```powershell
+# 1. Login com a funcional e a senha temporária: passwordChangeRequired = True
+$body = @{ id = $employee.id; password = $temporaria } | ConvertTo-Json
+$func = Invoke-RestMethod -Method Post -Uri "$base/auth/login" -ContentType 'application/json; charset=utf-8' `
+  -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
+$func.passwordChangeRequired   # True: até trocar, /employees responde 403
+
+# 2. Troca da senha (a janela pede a nova senha, sem exibi-la)
+$novaFunc = Get-Credential -UserName 'nova-senha' -Message 'Nova senha do funcionário (12 a 64 caracteres)'
+$body = @{ currentPassword = $temporaria; newPassword = $novaFunc.GetNetworkCredential().Password } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$base/auth/change-password" -Headers @{ Authorization = "Bearer $($func.accessToken)" } `
+  -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
+Remove-Variable temporaria
+
+# 3. Novo login com a senha nova; o funcionário passa a ver o que o cargo dele permite
+$body = @{ id = $employee.id; password = $novaFunc.GetNetworkCredential().Password } | ConvertTo-Json
+$func = Invoke-RestMethod -Method Post -Uri "$base/auth/login" -ContentType 'application/json; charset=utf-8' `
+  -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
+Invoke-RestMethod -Uri "$base/employees" -Headers @{ Authorization = "Bearer $($func.accessToken)" }   # TEAM_MEMBER: só ele mesmo
+```
+
+### GET /employees/{id} (consultar um funcionário)
+```powershell
+Invoke-RestMethod -Uri "$base/employees/$($employee.id)" -Headers $headers
+
+# Com curl.exe (esperado: 200); troque pelo id real
+curl.exe -i -H "Authorization: Bearer $($login.accessToken)" "$base/employees/123456789"
+```
+
+Respostas: `200` com `id`, `name`, `email`, `department`, `role` e `status` (nunca a senha); `404` funcional inexistente, com formato inválido, inativa, que você não pode ver ou do `ADMIN` (sempre a mesma resposta).
+
+### PATCH /employees/{id} (alterar parcialmente)
+Envie só os campos que mudam, entre `name`, `email`, `department` e `role`, com as mesmas regras do cadastro. `id`, `status`, campos desconhecidos, `null` e o corpo `{}` dão 400.
+
+```powershell
+$body = @{ name = 'Ana Souza Lima'; department = 'Arquitetura' } | ConvertTo-Json
+Invoke-RestMethod -Method Patch -Uri "$base/employees/$($employee.id)" -Headers $headers `
+  -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
+
+# Com curl.exe, corpo pela entrada padrão (esperado: 200 com o registro atualizado)
+@{ name = 'Ana Souza Lima' } | ConvertTo-Json -Compress |
+  curl.exe -i -X PATCH -H "Authorization: Bearer $($login.accessToken)" -H "Content-Type: application/json" --data-binary '@-' "$base/employees/$($employee.id)"
+```
+
+Respostas: `200` com o registro atualizado; `400` formato ou validação; `403` algum campo que muda não é permitido para você (nada é alterado); `404`; `409` e-mail já cadastrado ou alteração simultânea.
 
 ### GET /employees (listar, com filtros e paginação)
 Parâmetros (todos opcionais):
@@ -429,7 +548,31 @@ Invoke-RestMethod -Method Delete -Uri "$base/employees/$($employee.id)" -Headers
 curl.exe -i -X DELETE -H "Authorization: Bearer $($login.accessToken)" "$base/employees/123456789"
 ```
 
-Respostas: `204` desativado; `404` funcional inexistente, já inativa ou com formato inválido; `409` alteração simultânea do mesmo registro.
+Respostas: `204` desativado; `403` você vê o funcionário mas não pode gerenciá-lo (inclui excluir a si mesmo); `404` funcional inexistente, já inativa, com formato inválido ou que você não vê; `409` alteração simultânea do mesmo registro.
+
+### POST /employees/{id}/reactivate (reativar)
+Reativa um funcionário desativado, com a mesma funcional e os mesmos dados, e gera uma **nova senha temporária** (mostrada só nesta resposta). Não tem corpo.
+
+```powershell
+$reativado = Invoke-RestMethod -Method Post -Uri "$base/employees/$($employee.id)/reactivate" -Headers $headers
+$reativado | Select-Object id, name, status        # status: ACTIVE
+$temporaria = $reativado.temporaryPassword          # entregue ao funcionário; não exiba nem grave em arquivo
+```
+
+Respostas: `200` com o registro e `temporaryPassword` (`Cache-Control: no-store`); `403` alvo ativo que você vê mas não gerencia, ou você mesmo; `404` inativo que você não gerencia, inexistente ou do `ADMIN`; `409` o funcionário já está ativo.
+
+### POST /employees/{id}/password-reset (redefinir a senha de outra pessoa)
+Gera uma nova senha temporária, liga a troca obrigatória e encerra na hora todas as sessões do funcionário. Não tem corpo.
+
+```powershell
+$redefinido = Invoke-RestMethod -Method Post -Uri "$base/employees/$($employee.id)/password-reset" -Headers $headers
+$temporaria = $redefinido.temporaryPassword         # entregue ao funcionário; não exiba nem grave em arquivo
+
+# Com curl.exe, -D - mostra só os cabeçalhos (o corpo, com a senha, vai para $corpo)
+$corpo = curl.exe -s -D - -X POST -H "Authorization: Bearer $($login.accessToken)" "$base/employees/$($employee.id)/password-reset"
+```
+
+Respostas: `200` com o registro e `temporaryPassword` (`Cache-Control: no-store`); `403` funcionário que você vê mas não gerencia, ou você mesmo (a própria senha muda em `POST /auth/change-password`); `404` inexistente, inativo, que você não vê ou do `ADMIN`.
 
 ### Erros
 Todos os erros seguem Problem Details (`Content-Type: application/problem+json`), com `status`, `title` e `detail`, sem stack trace nem detalhes internos. Erros de validação trazem a propriedade `errors`, com a lista de campos e mensagens.
@@ -438,10 +581,10 @@ Todos os erros seguem Problem Details (`Content-Type: application/problem+json`)
 |---|---|
 | 400 | Validação, JSON malformado, campo não permitido, parâmetro inválido, URL com trechos não permitidos (por exemplo `;`) |
 | 401 | Sem token, token inválido, expirado ou de sessão encerrada; login com funcional ou senha inválidos; refresh inválido |
-| 403 | Troca de senha obrigatória pendente (em `/employees` e no refresh) |
-| 404 | Funcionário inexistente ou inativo no DELETE; rota inexistente (com token válido) |
-| 405 | Método não aceito pela rota (por exemplo, `GET /employees/{id}`), com cabeçalho `Allow` |
-| 409 | E-mail já cadastrado; alteração simultânea |
+| 403 | Operação proibida para o seu cargo ("Você não tem permissão para esta operação."); troca de senha obrigatória pendente (em `/employees` e no refresh), com outro texto |
+| 404 | Funcionário inexistente, inativo, que você não pode ver ou do `ADMIN` (mesma resposta em todos os casos); rota inexistente (com token válido) |
+| 405 | Método não aceito pela rota (por exemplo, `PUT /employees/{id}`), com cabeçalho `Allow` |
+| 409 | E-mail já cadastrado; reativação de quem já está ativo; alteração simultânea |
 | 500 | Erro interno, com mensagem genérica |
 
 ```powershell
@@ -451,8 +594,15 @@ curl.exe -i "$base/employees"
 # 400: size acima de 100
 curl.exe -i -H "Authorization: Bearer $($login.accessToken)" "$base/employees?size=101"
 
-# 405: GET por id ainda não existe (Allow: DELETE)
-curl.exe -i -H "Authorization: Bearer $($login.accessToken)" "$base/employees/123456789"
+# 404: funcional inexistente (a mesma resposta de quem você não pode ver)
+curl.exe -i -H "Authorization: Bearer $($login.accessToken)" "$base/employees/999999999"
+
+# 403: token de um membro de equipe ($func, do primeiro acesso acima) tentando cadastrar
+@{ name = 'Bruno Lima'; email = 'bruno.lima@itau-unibanco.com.br'; department = 'Tecnologia'; role = 'TEAM_MEMBER' } | ConvertTo-Json -Compress |
+  curl.exe -i -X POST -H "Authorization: Bearer $($func.accessToken)" -H "Content-Type: application/json" --data-binary '@-' "$base/employees"
+
+# 405: PUT não é aceito (cabeçalho Allow com GET, PATCH e DELETE, em qualquer ordem)
+curl.exe -i -X PUT -H "Authorization: Bearer $($login.accessToken)" "$base/employees/123456789"
 ```
 
 No PowerShell 5.1, `Invoke-RestMethod` e `Invoke-WebRequest` lançam exceção em respostas 4xx e 5xx; o corpo do erro fica em `$_.ErrorDetails.Message` dentro do `catch` (nos 401/403 da camada de segurança, o stream da resposta chega vazio ao PowerShell). Para ver status, cabeçalhos e corpo de uma vez, prefira `curl.exe -i`.
@@ -463,7 +613,9 @@ No PowerShell 5.1, `Invoke-RestMethod` e `Invoke-WebRequest` lançam exceção e
 - **Domínio do e-mail:** o exemplo do enunciado usa outro domínio. Aqui o domínio é **configurável** (`APP_EMPLOYEE_EMAIL_DOMAIN`, padrão `itau-unibanco.com.br`) e a comparação é exata.
 - **Paginação:** a listagem é paginada (`page` a partir de 0, `size` de 1 a 100, padrão 20). Para manter o corpo como array, os metadados vão nos cabeçalhos `X-Total-Count`, `X-Page`, `X-Page-Size` e `Link`.
 - **Exclusão lógica:** o `DELETE` não apaga o registro; ele passa a `INACTIVE`. A listagem mostra só ativos, a menos que se peça `status=INACTIVE`.
-- **`Location` do POST:** aponta para `/employees/{id}`. O `GET /employees/{id}` só existe a partir da spec 003; até lá, essa rota aceita apenas `DELETE` e um `GET` nela responde **405 Método não permitido**, com `Allow: DELETE`.
+- **`Location` do POST:** aponta para `/employees/{id}`, que responde ao `GET` com o registro.
+- **Senha temporária na resposta do POST:** além dos campos do registro, o 201 traz `temporaryPassword` (ver [Senha temporária e primeiro acesso](#senha-temporária-e-primeiro-acesso)).
+- **Permissões:** cada pessoa vê e altera só o que o cargo permite; a mesma chamada do enunciado devolve resultados diferentes para um membro de equipe, um coordenador e um gerente.
 
 ## Arquitetura
 Arquitetura hexagonal (portas e adaptadores) com DDD, em um único módulo Maven. Pacote base: `com.user.userapi`.
@@ -472,6 +624,7 @@ Arquitetura hexagonal (portas e adaptadores) com DDD, em um único módulo Maven
 |---|---|
 | `domain.employee` | Java puro: agregado `Employee` (com métodos de intenção, como `deactivate`, sem setters genéricos), objetos de valor (`EmployeeId`, `Email`, `Department`), enums `Role` e `EmployeeStatus`, exceções de domínio |
 | `domain.account` | Java puro: agregados `Account` (senha, troca obrigatória, tentativas, bloqueio) e `Session` (prazo de 4 horas, rotação e revogação do refresh), `PasswordPolicy` e objetos de valor |
+| `domain.authorization` | Java puro: `EmployeeAccessPolicy` (única fonte das regras de cargo e departamento), `ListingScope` (alcance da listagem como dado) e `AccessDecision` (permitido, 404 ou 403); ver [ADR 0003](docs/adr/0003-politica-de-autorizacao-e-alcance-na-consulta.md) |
 | `application.employee`, `application.account` | Casos de uso (`port.in`), portas de saída (`port.out`: repositórios, gerador de funcional, hash de senha, emissor de token) e serviços (`service`). Dependem só de `domain`, sem anotações do Spring |
 | `adapter.in.web` | Controllers (`EmployeeController`, `AuthController`), DTOs, validadores, cabeçalhos de paginação e `ApiExceptionHandler` (Problem Details) |
 | `adapter.in.web.security` | Integração com o Spring Security: conversão do JWT no usuário autenticado (lido do banco a cada requisição), respostas 401/403/400 em Problem Details |
@@ -479,7 +632,7 @@ Arquitetura hexagonal (portas e adaptadores) com DDD, em um único módulo Maven
 | `adapter.out.security` | BCrypt, gerador de refresh token e emissor de JWT |
 | `infrastructure` | Configuração: beans dos casos de uso, cadeia de segurança, chave e JWT, `Clock`, criação do primeiro `ADMIN`, propriedades e OpenAPI |
 
-As regras de dependência (por exemplo, `domain` sem Spring, JPA, Servlet, Jackson e Bean Validation; `application` só com `domain`) são verificadas pelo ArchUnit no build.
+As regras de dependência (por exemplo, `domain` sem Spring, JPA, Servlet, Jackson e Bean Validation; `application` só com `domain`; a política de autorização usada só pela `application`; controllers e configuração de segurança sem verificação de cargo ou departamento) são verificadas pelo ArchUnit no build.
 
 Fluxo de um `POST /employees`:
 
@@ -488,32 +641,35 @@ HTTP -> cadeia do Spring Security
           | Bearer JWT (RS256): assinatura, emissor e expiração; sessão e conta conferidas no banco
           v
         EmployeeController (adapter.in.web)
-          | Bean Validation no DTO: todos os erros de campo num único 400
+          | Bean Validation no DTO: todos os erros de campo num único 400; repassa o usuário autenticado
           v
         RegisterEmployeeUseCase (porta de entrada) -> RegisterEmployeeService (application)
-          | verifica departamento e e-mail duplicado; gera a funcional (até 10 tentativas)
-          | Employee.register(...) aplica as invariantes (domain); cria a conta sem senha
+          | confere o departamento; EmployeeAccessPolicy.decideCreate (domain), com cargo e departamento
+          | atuais do autor -> 403 se proibido; só então o e-mail duplicado (409); gera a funcional (até 10 tentativas)
+          | Employee.register(...) aplica as invariantes (domain); cria a conta com o hash da senha temporária
           v
         EmployeeRepository / AccountRepository (portas de saída) -> adaptadores de persistência
           | JPA -> PostgreSQL (restrições únicas e versão para concorrência otimista)
           v
-        201 + Location + corpo JSON
+        201 + Location + corpo JSON com temporaryPassword + Cache-Control: no-store
 Erros em qualquer ponto -> ApiExceptionHandler ou tratadores de segurança -> application/problem+json
 ```
 
 ## Decisões registradas
 - **Spring Boot 3.5.16** ([ADR 0001](docs/adr/0001-spring-boot-3-5-16.md)): o desafio exige Spring Boot 3.x, e a 3.5.16 é a versão mais recente dessa linha. Risco: o suporte open source da linha 3.5 terminou em 30/06/2026, então novas falhas de segurança podem ficar sem correção open source. O ADR descreve o caminho de migração para a 4.x, que fica concentrado nos adaptadores e na infraestrutura.
 - **Tokens no corpo da resposta, sem cookies nem CORS** ([ADR 0002](docs/adr/0002-tokens-no-corpo-da-resposta.md)): login e refresh devolvem os tokens no JSON; o access token vai no cabeçalho `Authorization`. Cookies, CORS e o armazenamento dos tokens no cliente serão decididos com o frontend.
+- **Política de autorização pura no domínio e alcance da listagem como dado da consulta** ([ADR 0003](docs/adr/0003-politica-de-autorizacao-e-alcance-na-consulta.md)): as decisões sobre um registro e o filtro da listagem no PostgreSQL saem da mesma regra (`ListingScope`), aplicada antes da paginação; o Spring Security só autentica.
 - **PostgreSQL 17:** o Flyway incluído no Spring Boot 3.5.16 suporta o PostgreSQL até a versão 17; por isso o Compose e os testes de integração usam `postgres:17-alpine`.
 - Specs, design e tarefas: `docs/sdd/specs/`. Princípios do projeto: `docs/sdd/constitution.md`.
 
 ## Limitações conhecidas
-- **Sem autorização por cargo e departamento** nesta versão (spec 003). Qualquer conta autenticada e sem troca pendente cadastra, desativa e lista inativos. Por isso as portas ficam só em `127.0.0.1` até o fim da spec 003.
-- **Só o `ADMIN` consegue fazer login** até a spec 003: as contas de funcionário nascem sem senha (senha temporária e redefinição chegam na 003).
-- **Sem `GET /employees/{id}`, `PATCH` nem reativação** (spec 003). O `Location` do POST aponta para uma rota que, por enquanto, responde 405 ao `GET`.
+- **HTTP sem TLS:** a aplicação não termina HTTPS. Com a porta publicada em todas as interfaces, tokens e senhas temporárias trafegam em texto na rede; fora do ambiente local, coloque um proxy com TLS na frente.
+- **Entrega da senha temporária:** ela só aparece na resposta para quem cadastrou, reativou ou redefiniu; não há envio por e-mail nem outro canal. Se ela se perder, é preciso redefinir a senha de novo.
+- **Sem auditoria nem perfil `demo`:** o registro de quem fez cada operação e o roteiro de demonstração ficam para a spec `004`.
 - **Sessões e refresh tokens não são apagados:** os registros de sessões encerradas ou expiradas ficam no banco (não há limpeza agendada).
 - **Sem limite de taxa** (rate limiting) no login e no refresh; a proteção contra tentativas é o bloqueio da conta após 5 erros.
-- **Funcionários da Fase 2 sem conta:** bancos criados antes da spec 002 mantêm os funcionários antigos, mas eles não ganham conta (não há migração de dados); recrie o volume se precisar de um ambiente coerente (apaga todos os dados).
+- **Funcionários da Fase 2 sem conta:** bancos criados antes da spec 002 mantêm os funcionários antigos, mas eles não ganham conta (não há migração de dados); a reativação e a redefinição de senha deles respondem 500 (erro genérico, nada é gravado). Recrie o volume se precisar de um ambiente coerente (apaga todos os dados).
+- **Funcionários cadastrados durante a spec 002:** a conta deles nasceu sem senha; o login responde 401 até que alguém com permissão redefina a senha (`POST /employees/{id}/password-reset`).
 - **Spring Boot 3.5 sem suporte open source** desde 30/06/2026 (ver ADR 0001). Para uso real, a recomendação é migrar para a 4.x ou contratar suporte estendido.
 - **Sem CI** (GitHub Actions entra na Fase 4) e **sem meta de cobertura** no build (o JaCoCo só gera o relatório nesta fase).
 - **Sem Actuator nem healthcheck da aplicação** no Compose (o Actuator entra na Fase 5, protegido). O Compose só espera o healthcheck do banco.
