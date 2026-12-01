@@ -79,8 +79,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     static final String CONFLICT_TITLE = "Conflito";
     static final String EMAIL_IN_USE_DETAIL = "E-mail já cadastrado.";
     static final String CONCURRENT_UPDATE_DETAIL = "O funcionário foi alterado por outra operação. Tente novamente.";
-    static final String INTERNAL_ERROR_TITLE = "Erro interno";
-    static final String INTERNAL_ERROR_DETAIL = "Erro interno. Tente novamente mais tarde.";
+    /** Título do 500 genérico; público porque o entry point da cadeia de segurança usa o mesmo texto. */
+    public static final String INTERNAL_ERROR_TITLE = "Erro interno";
+    /** Detalhe do 500 genérico; público porque o entry point da cadeia de segurança usa o mesmo texto. */
+    public static final String INTERNAL_ERROR_DETAIL = "Erro interno. Tente novamente mais tarde.";
     static final String UNAUTHORIZED_TITLE = "Não autenticado";
     static final String LOGIN_FAILED_DETAIL = "Funcional ou senha inválidos.";
     static final String REFRESH_FAILED_DETAIL = "Sessão inválida ou expirada. Faça login novamente.";

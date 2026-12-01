@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -73,5 +74,32 @@ class DemoConfigFilesTest {
                 .doesNotContain("admin-password")
                 .doesNotContain("app_demo");
         }
+    }
+
+    // Achado E2 (decisão do usuário em 01/12/2026): com o perfil demo as senhas são públicas, então a sobreposição
+    // substitui (tag !override do Compose >= 2.24) as portas do app e publica a API só em 127.0.0.1
+    @Test
+    void demoOverlayPublishesAppOnlyOnLoopback() throws IOException {
+        String content = COMMENT.matcher(read(Path.of("docker-compose.demo.yml"))).replaceAll("$1");
+        List<String> lines = content.lines().toList();
+
+        int app = lines.indexOf("  app:");
+        assertThat(app).as("serviço app na sobreposição").isNotNegative();
+        int ports = -1;
+        for (int i = app + 1; i < lines.size() && !lines.get(i).matches("  \\S.*"); i++) {
+            if (lines.get(i).strip().startsWith("ports:")) {
+                ports = i;
+                break;
+            }
+        }
+        assertThat(ports).as("lista de portas do app na sobreposição").isPositive();
+        assertThat(lines.get(ports).strip()).isEqualTo("ports: !override");
+
+        List<String> entries = new ArrayList<>();
+        for (int i = ports + 1; i < lines.size() && lines.get(i).strip().startsWith("- "); i++) {
+            entries.add(lines.get(i).strip().substring(2).strip());
+        }
+        assertThat(entries).as("uma única porta publicada").hasSize(1);
+        assertThat(entries.get(0)).startsWith("\"127.0.0.1:").endsWith(":8080\"");
     }
 }

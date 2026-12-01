@@ -28,9 +28,10 @@ import java.util.Objects;
 /**
  * Redefinição da senha de outra pessoa (R003-13), numa transação.
  * <p>
- * Ordem: carregar o alvo travado ({@code FOR UPDATE}; 404 se ausente ou inativo) → política (404 se não visível; 403 se vê e não gerencia, inclusive si
- * mesmo) → conta travada ({@code FOR UPDATE}; ausente → {@link EmployeeAccountMissingException}, nada gravado) →
- * senha temporária e hash, só depois da autorização → troca obrigatória, contagem e bloqueio zerados (Dúvida 6) →
+ * Ordem: carregar o alvo travado (lock de linha, {@code PESSIMISTIC_WRITE}, gera {@code FOR NO KEY UPDATE}; 404 se
+ * ausente ou inativo) → política (404 se não visível; 403 se vê e não gerencia, inclusive si mesmo) → conta travada
+ * (mesmo lock de linha; ausente → {@link EmployeeAccountMissingException}, nada gravado) → senha temporária e hash,
+ * só depois da autorização → troca obrigatória, contagem e bloqueio zerados (Dúvida 6) →
  * revoga todas as sessões do alvo com {@code PASSWORD_RESET}. O alvo nunca é o ator, então as sessões de quem
  * executa continuam válidas (R003-13 CA-07). O registro de auditoria é o último passo da transação (R004-01,
  * R004-03).

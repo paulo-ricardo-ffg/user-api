@@ -101,7 +101,7 @@ class ReactivateEmployeeServiceTest {
     }
 
     private Employee stored(Employee employee) {
-        when(employeeRepository.findById(employee.id())).thenReturn(Optional.of(employee));
+        when(employeeRepository.findByIdForUpdate(employee.id())).thenReturn(Optional.of(employee));
         return employee;
     }
 
@@ -209,7 +209,7 @@ class ReactivateEmployeeServiceTest {
     // R003-12 CA-07: inexistente, formato inválido ou funcional do ADMIN -> 404
     @Test
     void missingIsNotFound() {
-        when(employeeRepository.findById(any())).thenReturn(Optional.empty());
+        when(employeeRepository.findByIdForUpdate(any())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.reactivate(admin(), "999999999"))
             .isExactlyInstanceOf(EmployeeNotFoundException.class);
@@ -273,12 +273,36 @@ class ReactivateEmployeeServiceTest {
         service.reactivate(admin(), "100000002");
 
         InOrder order = inOrder(employeeRepository, accountRepository, temporaryPasswordGenerator, passwordHasher);
-        order.verify(employeeRepository).findById(target.id());
+        order.verify(employeeRepository).findByIdForUpdate(target.id());
         order.verify(accountRepository).findByIdForUpdate(target.id());
         order.verify(temporaryPasswordGenerator).generate();
         order.verify(passwordHasher).hash(TEMPORARY.value());
         order.verify(employeeRepository).update(target);
         order.verify(accountRepository).update(any());
+    }
+
+    // Design 003 (achado E1, decisão do usuário em 01/12/2026): o alvo é lido com lock de linha, dentro da
+    // transação, antes da conta (mesma ordem de travas da redefinição: funcionário -> conta, sem deadlock)
+    @Test
+    void readsTargetWithLockInsideTransaction() {
+        Employee target = inactive("100000002", Role.TEAM_MEMBER, TECNOLOGIA);
+        when(employeeRepository.findByIdForUpdate(target.id())).thenAnswer(invocation -> {
+            transactionRunner.record("employee.findByIdForUpdate");
+            return Optional.of(target);
+        });
+        Account account = Account.restore(target.id(), AccountType.EMPLOYEE, OLD_HASH, false, 0, null, CREATED,
+            CREATED);
+        when(accountRepository.findByIdForUpdate(target.id())).thenAnswer(invocation -> {
+            transactionRunner.record("account.findByIdForUpdate");
+            return Optional.of(account);
+        });
+        updateReturnsItsArgument();
+
+        service.reactivate(COORD_T, "100000002");
+
+        assertThat(transactionRunner.events()).containsExactly("begin", "employee.findByIdForUpdate@tx",
+            "account.findByIdForUpdate@tx", "employee.update@tx", "account.update@tx", "commit");
+        verify(employeeRepository, never()).findById(any());
     }
 
     // ---- Spec 004: auditoria (R004-01 a R004-03, R004-06) ----

@@ -1,5 +1,8 @@
 package com.user.userapi.adapter.in.web.security;
 
+import static com.user.userapi.adapter.in.web.ApiExceptionHandler.INTERNAL_ERROR_DETAIL;
+import static com.user.userapi.adapter.in.web.ApiExceptionHandler.INTERNAL_ERROR_TITLE;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -21,9 +24,10 @@ import org.springframework.security.web.AuthenticationEntryPoint;
  * fixos: a mensagem da exceção (que pode vir da biblioteca de JWT) nunca é usada (R002-24 CA-01).
  *
  * <p>Exceção: {@link AuthenticationServiceException} (falha de infraestrutura ao autenticar, por exemplo, banco fora)
- * não é falha de credencial. Vira 500 com o mesmo texto genérico do {@code ApiExceptionHandler} e sem
+ * não é falha de credencial. Vira 500 com os textos do 500 genérico do {@code ApiExceptionHandler} e sem
  * {@code WWW-Authenticate}, para o cliente não refazer o login à toa (design 002, "Falha de infraestrutura"). O log
- * registra só a classe da causa e a URI: nunca o token, a query string nem a mensagem da exceção.
+ * registra a URI e a causa com a pilha, como o 500 genérico do {@code ApiExceptionHandler} (achado E3, decisão do
+ * usuário em 01/12/2026); nunca o token nem a query string.
  */
 public final class ProblemDetailAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
@@ -31,9 +35,6 @@ public final class ProblemDetailAuthenticationEntryPoint implements Authenticati
 
     static final String TITLE = "Não autenticado";
     static final String DETAIL = "Autenticação ausente, inválida ou expirada.";
-    /** Os mesmos textos do 500 genérico do {@code ApiExceptionHandler}. */
-    static final String INTERNAL_ERROR_TITLE = "Erro interno";
-    static final String INTERNAL_ERROR_DETAIL = "Erro interno. Tente novamente mais tarde.";
 
     private final ObjectMapper objectMapper;
 
@@ -46,8 +47,7 @@ public final class ProblemDetailAuthenticationEntryPoint implements Authenticati
                          AuthenticationException authException) throws IOException {
         if (authException instanceof AuthenticationServiceException) {
             Throwable cause = authException.getCause() != null ? authException.getCause() : authException;
-            LOG.error("Falha de infraestrutura durante a autenticação em {}: {}", request.getRequestURI(),
-                cause.getClass().getName());
+            LOG.error("Falha de infraestrutura durante a autenticação em {}", request.getRequestURI(), cause);
             ProblemResponses.write(objectMapper, request, response, HttpStatus.INTERNAL_SERVER_ERROR.value(),
                 INTERNAL_ERROR_TITLE, INTERNAL_ERROR_DETAIL);
             return;

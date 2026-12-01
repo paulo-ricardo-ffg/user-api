@@ -329,6 +329,7 @@ Como funciona:
 - Ela cria seis pessoas e um `ADMIN` de demonstração, todos **sem troca de senha obrigatória**, e substitui a criação do primeiro `ADMIN` (não é preciso definir `APP_SECURITY_ADMIN_INITIAL_PASSWORD`).
 - As funcionais são **geradas pelo sistema** (9 dígitos aleatórios) e aparecem no log; as senhas nunca aparecem no log.
 - A carga não gera registros de auditoria.
+- Com o perfil demo, a API só fica acessível em `127.0.0.1` (na porta `APP_PORT`, padrão 8080), porque as senhas de demonstração são públicas: a sobreposição troca a porta do `app` com a tag `!override`, que exige Docker Compose 2.24 ou mais novo.
 
 | Rótulo | Nome | Departamento | Cargo | Senha |
 |---|---|---|---|---|

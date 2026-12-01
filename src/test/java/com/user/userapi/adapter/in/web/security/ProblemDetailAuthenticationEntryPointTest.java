@@ -31,7 +31,7 @@ class ProblemDetailAuthenticationEntryPointTest {
     private static final String INTERNAL_ERROR_DETAIL = "Erro interno. Tente novamente mais tarde.";
     /** Valores fictícios que nunca podem aparecer na resposta nem no log. */
     private static final String TOKEN = "eyJhbGciOiJSUzI1NiJ9.token-ficticio.assinatura";
-    private static final String CAUSE_MESSAGE = "senha do banco ficticia na mensagem da causa";
+    private static final String CAUSE_MESSAGE = "mensagem ficticia da causa de infraestrutura";
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ProblemDetailAuthenticationEntryPoint entryPoint = new ProblemDetailAuthenticationEntryPoint(objectMapper);
@@ -64,12 +64,13 @@ class ProblemDetailAuthenticationEntryPointTest {
         assertThat(problem.path("instance").asText()).isEqualTo("/employees/123456789");
         assertThat(body).doesNotContain(CAUSE_MESSAGE, "DataAccess", "Falha interna", TOKEN);
 
-        // Log de ERROR só com a classe da causa e a URI: sem token, sem mensagem da exceção, sem query string.
+        // Log de ERROR com a URI e a causa com a pilha, como o 500 genérico do ApiExceptionHandler (achado E3,
+        // decisão do usuário em 01/12/2026): sem token, sem query string e sem a mensagem da exceção de fora.
         assertThat(output.getAll())
             .contains("ERROR")
-            .contains(DataAccessResourceFailureException.class.getName())
             .contains("/employees/123456789")
-            .doesNotContain(CAUSE_MESSAGE)
+            .contains(DataAccessResourceFailureException.class.getName() + ": " + CAUSE_MESSAGE)
+            .contains("\tat " + ProblemDetailAuthenticationEntryPointTest.class.getName())
             .doesNotContain("Falha interna")
             .doesNotContain(TOKEN)
             .doesNotContain("consulta-ficticia");

@@ -17,9 +17,14 @@ import com.user.userapi.adapter.out.persistence.AuditRecordJpaRepository;
 import com.user.userapi.adapter.out.persistence.AuditTrailPersistenceAdapter;
 import com.user.userapi.application.account.AuthenticatedUser;
 import com.user.userapi.application.audit.port.out.AuditTrail;
+import com.user.userapi.domain.account.Account;
+import com.user.userapi.domain.account.AccountType;
+import com.user.userapi.domain.account.PasswordHash;
 import com.user.userapi.domain.audit.AuditRecord;
 import com.user.userapi.domain.authorization.Actor;
 import com.user.userapi.domain.authorization.EmployeeAccessPolicy;
+import com.user.userapi.domain.employee.EmployeeId;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -41,6 +46,7 @@ class ArchitectureTest {
     private static final String ADAPTER_IN_WEB_SECURITY = "com.user.userapi.adapter.in.web.security..";
     private static final String[] SECURITY_LIBRARIES = {"org.springframework.security..", "com.nimbusds.."};
     private static final String DOMAIN_AUTHORIZATION = "com.user.userapi.domain.authorization..";
+    private static final String APPLICATION_DEMO = "com.user.userapi.application.demo..";
     private static final Set<String> ACTOR_ROLE_OWNERS = Set.of(AuthenticatedUser.class.getName(),
         Actor.class.getName());
     private static final Set<String> ACTOR_ROLE_ACCESSORS = Set.of("role", "department");
@@ -168,6 +174,15 @@ class ArchitectureTest {
         .that().doNotBelongToAnyOf(AuditTrailPersistenceAdapter.class, AuditRecordJpaRepository.class)
         .should().dependOnClassesThat().belongToAnyOf(AuditRecordJpaRepository.class)
         .because("audit records are only appended through the AuditTrail port (spec 004)");
+
+    // Spec 004 (achado E3, decisão do usuário em 01/12/2026): a conta sem troca obrigatória de senha só nasce na
+    // carga do perfil demo; nenhuma outra classe principal chama a fábrica Account.newDemoAccount
+    @ArchTest
+    static final ArchRule demoAccountFactoryOnlyUsedByDemoSeed = noClasses()
+        .that().resideOutsideOfPackage(APPLICATION_DEMO)
+        .should().callMethod(Account.class, "newDemoAccount", EmployeeId.class, AccountType.class,
+            PasswordHash.class, Instant.class)
+        .because("demo accounts skip the mandatory password change and exist only in the demo seed (spec 004)");
 
     // Design 002: os componentes de segurança da web não dependem de adaptadores de saída.
     @ArchTest

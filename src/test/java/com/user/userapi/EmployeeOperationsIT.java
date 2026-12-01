@@ -506,6 +506,41 @@ class EmployeeOperationsIT {
         }
     }
 
+    // Achado E1 (decisão do usuário em 01/12/2026): duas reativações e uma redefinição simultâneas sobre o mesmo
+    // alvo inativo. Com a reativação travando a conta antes do funcionário, a ordem de travas era inversa à da
+    // redefinição (funcionário -> conta) e podia haver deadlock (500). Toda resposta precisa ser de contrato.
+    // A largada da redefinição é atrasada de 0 a 87 ms, em passos de 3 ms, para varrer o intervalo em que ela deixa
+    // de ver o alvo inativo (404) e passa a vê-lo reativado (200) enquanto a outra reativação ainda está em curso.
+    // Regressão: com o código anterior este teste também passou (o UPDATE com a versão antiga não casa com a linha
+    // já confirmada e não espera a trava); fica para garantir a ordem de travas funcionário -> conta.
+    @Test
+    void concurrentReactivationAndPasswordResetNeverReturn500() throws Exception {
+        String manager = auth.loginOk(fixtures.employee(false, "MANAGER", "Tecnologia")).bearer();
+        for (int round = 0; round < 30; round++) {
+            String id = fixtures.inactiveEmployee("TEAM_MEMBER", "Tecnologia", "Pessoa Tripla").id();
+            long resetDelayMillis = round * 3L;
+
+            List<ResponseEntity<String>> responses = concurrently(
+                () -> http.reactivate(admin, id),
+                () -> http.reactivate(manager, id),
+                () -> {
+                    pause(resetDelayMillis);
+                    return http.passwordReset(admin, id);
+                });
+
+            for (int i = 0; i < 2; i++) {
+                assertThat(responses.get(i).getStatusCode().value())
+                    .as("rodada %s, reativação %s: %s", round, i, responses.get(i).getBody()).isIn(200, 409);
+            }
+            assertThat(responses.get(2).getStatusCode().value())
+                .as("rodada %s, redefinição: %s", round, responses.get(2).getBody()).isIn(200, 404);
+            long reactivated = responses.subList(0, 2).stream()
+                .filter(r -> r.getStatusCode().value() == 200).count();
+            assertThat(reactivated).as("rodada %s: exatamente uma reativação vence", round).isEqualTo(1);
+            assertThat(fixtures.employeeStatus(id)).isEqualTo("ACTIVE");
+        }
+    }
+
     // R003-13 CA-01 a CA-03, CA-07
     @Test
     void passwordResetRevokesTargetSessionsAndKeepsActorSessions() {
@@ -703,6 +738,16 @@ class EmployeeOperationsIT {
             return responses;
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+    /** Atraso de largada de uma chamada concorrente (não substitui o relógio da aplicação). */
+    private static void pause(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
         }
     }
 

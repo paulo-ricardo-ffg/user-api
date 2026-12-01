@@ -1,9 +1,14 @@
 # Sobreposição SÓ PARA DEMONSTRAÇÃO (perfil demo, spec 004, R004-07). NÃO use em produção:
 # o perfil cria pessoas fictícias e um ADMIN com senhas PÚBLICAS (as do application-demo.yaml e do README).
 # A carga só acontece em banco sem nenhuma conta e sem nenhum funcionário; senão é ignorada com WARN.
+# Como as senhas são públicas, a API do demo fica só na interface local do host (127.0.0.1): a tag !override
+# substitui a lista de portas do app do docker-compose.yml em vez de somar a ela (exige Docker Compose 2.24 ou mais
+# novo; decisão do usuário em 01/12/2026, achado E2).
 # Uso (nome de projeto próprio = volume próprio, banco começa vazio):
 #   docker compose -p userapi-demo -f docker-compose.yml -f docker-compose.demo.yml up --build -d
 services:
   app:
     environment:
       SPRING_PROFILES_ACTIVE: demo
+    ports: !override
+      - "127.0.0.1:${APP_PORT:-8080}:8080"

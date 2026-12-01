@@ -27,10 +27,12 @@ import java.util.Objects;
 /**
  * Reativação de um funcionário excluído (R003-12), numa transação.
  * <p>
- * Ordem: carregar em qualquer situação (404 se ausente) → política (404/403) → já ativo → 409 → conta travada
- * ({@code FOR UPDATE}; ausente → {@link EmployeeAccountMissingException}, nada gravado) → senha temporária e hash,
- * só depois da autorização → reativa (colisão de versão → 409) → grava a conta com troca obrigatória, contagem e
- * bloqueio zerados (Dúvida 6) → registro de auditoria (R004-01, R004-03). As sessões anteriores à exclusão continuam revogadas (R003-12 CA-08).
+ * Ordem: carregar o funcionário travado em qualquer situação (lock de linha; 404 se ausente) → política (404/403)
+ * → já ativo → 409 → conta travada (ausente → {@link EmployeeAccountMissingException}, nada gravado) → senha
+ * temporária e hash, só depois da autorização → reativa (colisão de versão → 409) → grava a conta com troca
+ * obrigatória, contagem e bloqueio zerados (Dúvida 6) → registro de auditoria (R004-01, R004-03). As sessões
+ * anteriores à exclusão continuam revogadas (R003-12 CA-08). As travas seguem a ordem funcionário → conta, a mesma
+ * da redefinição de senha, para não haver deadlock entre as duas operações (design 003, achado E1).
  */
 public class ReactivateEmployeeService implements ReactivateEmployeeUseCase {
 
@@ -65,7 +67,9 @@ public class ReactivateEmployeeService implements ReactivateEmployeeUseCase {
         EmployeeId employeeId = EmployeeId.of(id);
 
         return transactionRunner.inTransaction(() -> {
-            Employee employee = employeeRepository.findById(employeeId)
+            // Trava o funcionário antes da conta, na mesma ordem da redefinição de senha, para que as duas operações
+            // concorrentes sobre o mesmo alvo nunca entrem em deadlock (design 003, achado E1).
+            Employee employee = employeeRepository.findByIdForUpdate(employeeId)
                 .orElseThrow(EmployeeNotFoundException::new);
             AccessDecisions.enforce(EmployeeAccessPolicy.decideReactivate(actor.actor(), employee));
             if (employee.isActive()) {
