@@ -1,0 +1,54 @@
+# Integração contínua (spec 005, R005-01 a R005-03).
+# Roda em todo push (qualquer branch) e em pull request para a main.
+# Sem segredos, sem variáveis sensíveis e sem publicação de imagem.
+# Actions fixadas pela tag maior (limitação registrada no README); versões
+# conferidas nas páginas de releases em 01/12/2026.
+name: CI
+
+on:
+  push:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Verify e imagem
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Java 21 (Temurin) com cache do Maven
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Maven Wrapper (baixa e valida o SHA-256 da distribuição)
+        run: ./mvnw -B -v
+      - name: Verify (compilação, unitários, ArchUnit, *IT com Testcontainers, metas do JaCoCo)
+        run: ./mvnw -B -ntp verify
+      - name: Relatório de cobertura após falha
+        if: failure()
+        run: ./mvnw -B -ntp jacoco:report
+      - name: Imagem Docker (somente build, sem push)
+        run: docker build --tag user-api:ci .
+      - name: Relatórios de teste e cobertura
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: relatorios
+          path: |
+            target/surefire-reports/
+            target/failsafe-reports/
+            target/site/
+          if-no-files-found: warn
+          retention-days: 14
