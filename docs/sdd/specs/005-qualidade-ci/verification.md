@@ -1,6 +1,6 @@
 # 005 — Qualidade e integração contínua (Fase 4): verificação
 
-> **Parcial (01/12/2026).** A T15 (demonstração de falha no CI) e a T16 (pull request para a `main`) ainda não aconteceram. As linhas que dependem delas estão como **pendente**. As revisões da T17 sobre o diff completo desta spec também estão pendentes.
+> **Atualizado em 01/12/2026, à noite.** A T15 (demonstração de falha no CI) foi concluída, veja "Demonstração de falha (T15)". Falta só a T16 (pull request para a `main`), e a linha que depende dela continua como **pendente**.
 
 - **Data:** 01/12/2026
 - **Commit verificado:** `86ca021` (branch `feat/fase-3-seguranca`), árvore limpa em `src/`.
@@ -33,7 +33,18 @@ Conferidas com `gh run list` e `gh run view --json` (passos e artefatos) em 01/1
 | [46653055447](https://github.com/paulo-ricardo-ffg/user-api/actions/runs/46653055447) | `3f3843a` | verde | 12m41s | Todos os passos verdes; artefato `relatorios` |
 | [46656345703](https://github.com/paulo-ricardo-ffg/user-api/actions/runs/46656345703) | `b612848` | verde | 7m8s | Cache restaurado ("cache restored" no log); Surefire **1218** e Failsafe **417**, 0 falhas, 0 ignorados, iguais ao `clean verify` local do mesmo conteúdo; log de 7890 linhas sem `eyJ`, sem prefixo BCrypt, sem `PRIVATE KEY` e sem as senhas de demonstração (busca refeita nesta verificação) |
 
-Os commits `cd6fdbf` e `86ca021` ainda não foram enviados, então não têm execução de CI.
+Execuções seguintes, depois do registro acima: `86ca021` (run `46662881514`, verde), `a70017e` (run `46712584050`, verde) e `4b0570a` (run `46724841448`, verde, já com o job do Admin da spec 006).
+
+### Demonstração de falha (T15, 01/12/2026)
+Feita numa worktree temporária com a branch local `ci-test`. Os 2 commits e os 2 pushes tiveram aprovação do usuário. Nenhum `--force`, e nada foi mesclado.
+
+| Execução | Commit | Resultado | Observações |
+|---|---|---|---|
+| [46730823649](https://github.com/paulo-ricardo-ffg/user-api/actions/runs/46730823649) | `fc7e056` (falha proposital no `EmailTest#normalizesTrimAndLowercase`, em cima do `431503b`) | **falhou** | Job `Verify e imagem` vermelho no passo Verify: `Tests run: 1244, Failures: 1`, `EmailTest.normalizesTrimAndLowercase <<< FAILURE!`, `but was: "ana.souza@itau-unibanco.com.br"`, `BUILD FAILURE`. O job `Admin server` ficou verde, porque não depende do teste. Artefatos `relatorios` (1,18 MB) e `relatorios-admin-server` (34 KB) publicados mesmo com a falha |
+| [46731557743](https://github.com/paulo-ricardo-ffg/user-api/actions/runs/46731557743) | `f69a1dd` (revert do `fc7e056`) | **verde** | Job `Verify e imagem` (5m11s): Surefire 1244 e Failsafe 442, 0 falhas. Job `Admin server` (1m42s): 29 testes, 0 falhas. Artefatos `relatorios` (2,38 MB) e `relatorios-admin-server` (34 KB) |
+
+- Falha confirmada localmente antes do push: `.\mvnw.cmd -B -q test -Dtest=EmailTest` → 1 falha em 30.
+- A árvore do `f69a1dd` é idêntica à do `431503b`, que é o último commit da branch de trabalho (`git diff --quiet 431503b f69a1dd`, código 0).
 
 Observação sobre a execução `46625602369`: o log mostra **Surefire 1129**, e a memória registra 1130 no `verify` local daquele lote. Aquele `verify` local não era `clean`, e um relatório velho pode ter inflado a contagem, como já aconteceu com o 1166/1165 da spec 004. Não reproduzi a causa. O Failsafe (139) coincide. Na execução `46656345703`, com `clean verify` local, os números coincidem exatamente.
 
@@ -44,12 +55,12 @@ Legenda: ✅ passou (teste automatizado no `verify`); 🔎 conferido por inspeç
 | R005-01 | CA-01 | T06, T08 | `.github/workflows/ci.yml`: `on: push` sem filtro de branch; `runs-on: ubuntu-latest`; `actions/setup-java@v6` com Temurin `'21'`; passo `./mvnw -B -ntp verify`. Execuções acima, todas disparadas por `push` na `ci-test` | 🔎 |
 | R005-01 | CA-02 | T06, T16 | `pull_request` com `branches: [main]` no workflow (inspeção). Execução em pull request: **pendente (T16)** | ⏳ |
 | R005-01 | CA-03 | T08, T13 | Execuções `46628578508`, `46653055447` e `46656345703`: passo `Verify` verde; `46656345703` com Failsafe 417 igual ao local, 0 falhas, 0 ignorados | 🔎 |
-| R005-01 | CA-04 | T15 | Demonstração de falha (commit de falha + revert na `ci-test`): **pendente (T15)** | ⏳ |
+| R005-01 | CA-04 | T15 | Run `46730823649` (commit `fc7e056`, com um teste quebrado de propósito): execução **falhou** no passo Verify. Depois do revert, o run seguinte ficou verde (ver "Demonstração de falha") | 🔎 |
 | R005-02 | CA-01 | T06, T08 | Passo "Imagem Docker (somente build, sem push)" (`docker build --tag user-api:ci .`) verde em `46628578508`, `46653055447` e `46656345703`; falhou em `46625602369` (causa e correção acima) | 🔎 |
 | R005-02 | CA-02 | T06 | Inspeção do workflow: nenhum `docker push`, `docker login` nem action de registro | 🔎 |
 | R005-03 | CA-01 | T06 | Inspeção do workflow: nenhum `secrets.`, `permissions: contents: read`, sem `env:` sensível. Chaves e senhas de teste geradas no próprio teste (`TestJwtKeys`, `AuthFixtures`) | 🔎 |
 | R005-03 | CA-02 | T13 | `46656345703`: log do `setup-java` com o cache do Maven restaurado (4 ocorrências de "cache restored"), sem mudança no `pom.xml` desde o envio anterior | 🔎 |
-| R005-03 | CA-03 | T08, T13, T15 | Artefato `relatorios` (`target/surefire-reports/`, `target/failsafe-reports/`, `target/site/`; `if: always()`) presente nas quatro execuções, inclusive na que falhou (falha no passo de imagem). Artefatos de execução com o **`verify` vermelho**: **pendente (T15)** | 🔎 ⏳ |
+| R005-03 | CA-03 | T08, T13, T15 | Artefato `relatorios` (`target/surefire-reports/`, `target/failsafe-reports/`, `target/site/`; `if: always()`) presente nas quatro execuções, inclusive na que falhou (falha no passo de imagem). Com o **`verify` vermelho**, no run `46730823649`, os artefatos `relatorios` (1,18 MB) e `relatorios-admin-server` também foram publicados | 🔎 |
 | R005-03 | CA-04 | T08, T13 | Busca nos logs de `46625602369` (5865 linhas) e `46656345703` (7890 linhas): 0 ocorrências de `eyJ`, de `$2a$`/`$2b$`/`$2y$`, de `PRIVATE KEY` e das senhas de demonstração | 🔎 |
 | R005-04 | CA-01 | T02, T03 | `clean verify` acima: código 0, com as três execuções `check` na fase `verify`, depois do Failsafe; domain 97,61%, application 99,53%, total 98,21% | ✅ |
 | R005-04 | CA-02 | T04 | Demonstração local com o `minimum` de `check-domain` elevado temporariamente e restaurado, sem commit: **concluída**, segundo o `tasks.md`. A saída com "Rule violated ..." não foi guardada em arquivo nem copiada para a memória, e não reexecutei (exigiria alterar o `pom.xml`) | 🔎 |
@@ -69,7 +80,7 @@ Legenda: ✅ passou (teste automatizado no `verify`); 🔎 conferido por inspeç
 | R005-09 | CA-03 | T05 | Demonstração local com valor errado (`MAVEN_USER_HOME` temporário, sem commit): **concluída**, segundo o `tasks.md`. A saída do erro de validação não foi guardada em arquivo | 🔎 |
 | R005-10 | CA-01 | T14 | README: "Integração contínua" (gatilhos, `ci-test`, o que verifica, artefatos) e "Testes e cobertura" (metas, relatórios por camada, unitários + `*IT`) | 🔎 |
 | R005-10 | CA-02 | T14 | README, "Limitações conhecidas": "Sem CD"; actions fixadas pela tag maior; sem verificação de vulnerabilidades; usuário do banco superusuário (Dúvida 10); sem limite de corpo (Dúvida 9); `\p{Cf}` e sem `CHECK` no nome (Dúvida 8) | 🔎 |
-| R005-10 | CA-03 | T14, T17 | `AI_USAGE.md` desta spec: **pendente** (fica com o orquestrador, no fechamento da fase) | ⏳ |
+| R005-10 | CA-03 | T14, T17 | `AI_USAGE.md`: entradas da Fase 4 (spec 005), escritas em 01/12/2026 | 🔎 |
 
 ### Testes novos desta spec
 - `ApiExceptionHandlerTest#unsupportedMediaTypeUsesFixedPortugueseText`, `#notAcceptableUsesFixedPortugueseText`.
@@ -82,10 +93,8 @@ Legenda: ✅ passou (teste automatizado no `verify`); 🔎 conferido por inspeç
 |---|---|---|
 | `ContentNegotiationWebTest#unacceptableAcceptReturns406WithoutBody` (alternativa B da Dúvida 11) | `#unacceptableAcceptReturns406Problem` | A alternativa A funcionou; o nome B não foi usado |
 
-### Status do `tasks.md` desatualizado
-- T07 (repositório remoto) e T08 (primeiro envio) aparecem como "pendente" no `tasks.md`, mas aconteceram em 01/12/2026.
-  - Remoto `paulo-ricardo-ffg/user-api`, privado; `origin` por SSH.
-  - Primeiro envio de `56ca534` para a `ci-test`, que gerou a execução `46625602369`.
+### Observações
+- T07 (remoto `paulo-ricardo-ffg/user-api`, privado, `origin` por SSH) e T08 (primeiro envio de `56ca534`, run `46625602369`): concluídas em 01/12/2026, já marcadas no `tasks.md`.
 - O modo do `mvnw` no índice é `100755` (`git ls-files -s mvnw`), corrigido na T06.
 
 ## Revisões
@@ -93,12 +102,8 @@ Legenda: ✅ passou (teste automatizado no `verify`); 🔎 conferido por inspeç
 |---|---|---|---|
 | code-reviewer (`.review/fase3-main.diff`, `221f0c0..3f3843a`, inclui o lote 1 desta spec: CI, `pom.xml`, wrapper) | 0 | Gerais da Fase 3 | Concluída em 01/12/2026 |
 | security-reviewer (mesmo diff) | 0 | Risco residual: actions fixadas pela tag maior | Registrado no README |
-| code-reviewer / security-reviewer sobre o diff completo da spec (inclui o lote 2, `b612848`) | — | — | **Pendente (T17)** |
+| code-reviewer e security-reviewer sobre o intervalo `3f3843a..86ca021` (inclui o lote 2 desta spec, `b612848`: 406/415, chave JSON duplicada e `application.yaml`), em 01/12/2026 | 0 | Achados gerais (deadlock E1, demo em `127.0.0.1`, pilha no log do 500), corrigidos em `4629002` | Concluída. Com a revisão de `221f0c0..3f3843a`, cobre o diff completo desta spec (T17) |
 
 ## Pendências
-- **T15:** demonstração de falha no CI (commit de falha e revert na `ci-test`, cada um com aprovação). Cobre o R005-01 CA-04 e o R005-03 CA-03 com o `verify` vermelho.
 - **T16:** pull request da branch de trabalho para a `main`, com o workflow visível e verde (R005-01 CA-02).
-- **T17:** revisões `code-reviewer` e `security-reviewer` sobre o diff completo da spec; atualização da memória; `AI_USAGE.md` (R005-10 CA-03).
-- Registrar na verification as URLs e os valores de checksum da T05 (SHA-512 oficial e SHA-256 calculado) e as saídas das demonstrações locais da T04 (meta violada) e da T05 (checksum errado). As tarefas constam como concluídas, mas essas saídas não foram guardadas.
-- Push de `cd6fdbf` e `86ca021` para a `ci-test` (com aprovação), para o CI cobrir o commit final.
-- Atualizar o status das T07 e T08 no `tasks.md` (fora do escopo desta tarefa).
+- Evidência fraca: as saídas das demonstrações locais da T04 (meta violada) e da T05 (checksum errado) e o SHA-512 oficial da T05 não foram guardados.

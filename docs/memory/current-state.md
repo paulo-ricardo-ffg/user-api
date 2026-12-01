@@ -5,7 +5,33 @@
 - **Atualizado em:** 01/12/2026
 - **Fase:** 3 — segurança, na branch local `feat/fase-3-seguranca` (merge na `main` só ao fim da fase, com aprovação)
 
-## >>> RETOMADA (leia primeiro; atualizado em 01/12/2026, à tarde) <<<
+## >>> FECHAMENTO (01/12/2026, noite) — leia primeiro <<<
+- **Specs 001–006 concluídas.**
+  - T20 da 006 em `431503b`.
+  - 005 T15 concluída na `ci-test`: `fc7e056` (falha proposital, run `46730823649` vermelho) e `f69a1dd` (revert, run `46731557743` verde, Surefire 1244, Failsafe 442, Admin 29). A branch `ci-test` e a worktree `.claude/worktrees/ci-test-demo` **ficam** (decisão do usuário).
+- `AI_USAGE.md` completo (Fases 3, 4 e 5); verification da 005 atualizada; T15 e T17 da 005 marcadas.
+- Histórico Git conferido antes da publicação: sem chaves, tokens ou hashes reais. Só há valores fictícios e chaves geradas nos testes.
+- **O usuário confirmou de antemão (01/12/2026) os itens 1 a 7:**
+  1. revert e push;
+  2. (não remover a `ci-test`);
+  3. `AI_USAGE.md` e fim de fase;
+  4. commit `docs` e push da `feat/fase-3-seguranca`;
+  5. PR para a `main`;
+  6. merge;
+  7. repositório público.
+  
+  Os comandos de commit, push, PR, merge e `gh repo edit` são rodados pelo usuário.
+- **Sequência:**
+  1. commit `docs` (fechamento);
+  2. push `feat/fase-3-seguranca` → `origin`;
+  3. `gh pr create` (corpo em `.review/pr-body.md`);
+  4. CI do PR verde (fecha a 005 T16 e o R005-01 CA-02);
+  5. `gh pr merge --merge` (sem apagar a branch);
+  6. `gh repo edit --visibility public`.
+  
+  Depois de cada passo, conferir e registrar aqui.
+
+## >>> RETOMADA (histórico; atualizado em 01/12/2026, à tarde) <<<
 **Situação:**
 - Branch `feat/fase-3-seguranca`, último commit **`4629002`** (E1–E3, gravado em 01/12/2026, ainda sem push). O `86ca021` teve push para a `ci-test`, com CI verde (run `46662881514`).
 - **E1–E3 concluídos:** `clean verify` do orquestrador com código 0, Surefire 1228 e Failsafe 421. Gravados em `4629002`. O item 1 abaixo é histórico.
@@ -82,7 +108,25 @@
       - Os ajustes de teste (S7, S8, S9) e as sugestões S1, S2 e S11 do código ficam só registrados na verification.
     - `clean verify` depois dos ajustes: raiz com código 0 (1244/442); Admin com código 0 (29).
     - **T20 concluída:** `verification.md` da 006 escrita, `AI_USAGE.md` com as entradas da 006 (as specs 002–005 ainda faltam no `AI_USAGE.md`) e `tasks.md` com a T20 marcada.
-    - **Próximo:** commit `docs` da T20 (mensagem em `.review/commit-msg.txt`), aguardando aprovação. Depois, seguir a fila: 005 T15 (falha demonstrada), `AI_USAGE.md` das specs 002–005, fim de fase, PR, merge e repositório público.
+    - **Commit da T20 gravado em `431503b`** (01/12/2026), ainda sem push.
+    - **005 T15 EM ANDAMENTO:**
+      - worktree `.claude/worktrees/ci-test-demo`, com a branch local `ci-test` criada a partir do `431503b`;
+      - falha proposital no `EmailTest#normalizesTrimAndLowercase`, já no stage; a falha local foi confirmada (1 de 30);
+      - mensagem em `<worktree>/.review/commit-msg.txt`.
+      - Roteiro:
+        1. o usuário faz o commit na worktree;
+        2. o usuário faz o push com `git push origin ci-test:refs/heads/ci-test`, que é avanço rápido e já leva o `431503b`;
+        3. conferir o run vermelho;
+        4. `git revert --no-edit HEAD` (commit com aprovação);
+        5. push;
+        6. conferir o run verde;
+        7. remover a worktree e a branch local `ci-test` (com aprovação).
+      - Depois, registrar na verification da 005.
+      - **Feito:**
+        - commit `fc7e056` gravado; push do usuário;
+        - **run `46730823649` VERMELHO**: o job `Verify e imagem` falhou no passo Verify (Surefire 1244 com 1 falha, `EmailTest.normalizesTrimAndLowercase`, `but was: "ana.souza@..."`, BUILD FAILURE); o job do Admin passou; artefatos `relatorios` (1,18 MB) e `relatorios-admin-server` (34 KB) presentes;
+        - revert aplicado com `--no-commit`, árvore igual à do `431503b`, mensagem pronta; aguarda a aprovação do commit.
+    - **Antes era:** commit `docs` da T20, aguardando aprovação. Depois, seguir a fila: 005 T15 (falha demonstrada), `AI_USAGE.md` das specs 002–005, fim de fase, PR, merge e repositório público.
     - Depois: escrever a `verification.md` da 006 (as evidências do lote 3 estão em `.review/006-lote3-evidencias.md`), atualizar o `AI_USAGE.md` e propor o commit `docs` (que inclui o `tasks.md` com a T18 marcada).
     - Worktrees antigas (`agent-acd3…` = 005 lote 1/`56ca534`, `agent-aad7…` = 004 lote 1/`3f3843a`, `agent-a8b4…` = 005 T09–T12/`b612848`, `agent-a957…` = 006 lote 1/`50c571a`), todas já integradas: **o usuário decidiu deixar como estão (01/12/2026)**. Não propor a remoção de novo.
   - **Próximo: T20** (verification da 006, revisões `code-reviewer` + `security-reviewer` sobre `86ca021..4b0570a`, `AI_USAGE.md`). Depois: push de `50c571a` + `ddcc98f` + lote 3 para a `ci-test`, link do CI com os 2 jobs (fecha a T18) e T20 (verification e revisões).
