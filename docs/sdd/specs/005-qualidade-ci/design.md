@@ -118,9 +118,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Java 21 (Temurin) com cache do Maven
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -136,7 +136,7 @@ jobs:
         run: docker build --tag user-api:ci .
       - name: Relatórios de teste e cobertura
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: relatorios
           path: |
@@ -148,6 +148,7 @@ jobs:
 ```
 
 Notas:
+- **Decisão do usuário (01/12/2026):** usar `actions/checkout@v7`, `actions/setup-java@v6` e `actions/upload-artifact@v7` (conferidas em 01/12/2026; as `v4` rodam em `node20`, as novas em `node24`, com os mesmos inputs). Substitui o `@v4` abaixo.
 - **Versões das actions (conferir):** `actions/checkout@v4`, `actions/setup-java@v4` e `actions/upload-artifact@v4` são as maiores estáveis conhecidas por este design. Antes da T06, conferir a página de releases de cada uma e usar a maior estável vigente (se já houver `v5` ou superior estável, ou se a `v4` estiver obsoleta pelo runtime do Node nos executores, adotar a nova). Fixar pela tag maior; fixar por SHA fica como limitação (simplicidade).
 - **Java 21 Temurin e cache:** `setup-java` com `distribution: temurin`, `java-version: '21'` e `cache: maven` (chave derivada dos `pom.xml`; guarda o repositório local do Maven). **Conferir** no README do `setup-java` que o cache é só de `~/.m2/repository`: a distribuição do wrapper (`~/.m2/wrapper`) fica fora, então todo executor novo baixa e valida o checksum (evidência do R005-09 CA-02 no CI).
 - **Docker no `ubuntu-latest`:** o executor hospedado já tem Docker Engine em execução; o Testcontainers o usa direto, sem serviço extra nem `services:` no job. **Risco (conferir na primeira execução):** se a versão do Docker Engine do executor exigir uma versão mínima de API acima da suportada pelo Testcontainers da BOM do Boot 3.5.16, os `*IT` falham ao conectar. Mitigação só com aprovação do usuário (não há troca de versão prevista).
