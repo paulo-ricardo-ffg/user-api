@@ -48,7 +48,44 @@
   - `verify` do orquestrador: Admin com código 0 e 29 testes; raiz com código 0, 1244 e 442.
   - **Logout provado no Compose real** `userapi-006-logout-1`, com a imagem posterior à correção. Evidência em `.review/006-lote3-evidencias.md`; volume preservado.
   - T15, T16, T17 e T19 concluídas; T18 em andamento (falta o CI).
-  - **Commit do lote 3 proposto ao usuário.** Depois: push de `50c571a` + `ddcc98f` + lote 3 para a `ci-test`, link do CI com os 2 jobs (fecha a T18) e T20 (verification e revisões).
+  - **Lote 3 gravado em `4b0570a`.** O usuário fez o push de `50c571a`..`4b0570a` para a `ci-test`.
+  - **CI run `46724841448` verde (T18 concluída; o `tasks.md` foi marcado sem commit):**
+    - job `admin-server` com 29 testes (1m39s);
+    - job `build` com Surefire 1244 e Failsafe 442 (6m49s);
+    - artefatos `relatorios` (2,38 MB) e `relatorios-admin-server` (34 KB);
+    - log de 13205 linhas sem chave privada, BCrypt, JWT ou "generated security password".
+  - **T20 EM ANDAMENTO (sessão nova de 01/12/2026, noite):**
+    - diff `.review/spec006.diff` regenerado (`86ca021..4b0570a`, sem `docs/sdd` e `docs/memory`; 43 arquivos, inclui o E1–E3);
+    - `code-reviewer` e `security-reviewer` disparados em paralelo sobre esse diff;
+    - `clean verify` da raiz e do Admin rodando em sequência (logs em `%TEMP%\verify-t20-raiz.log` e `%TEMP%\verify-t20-admin.log`).
+    - **Resultados (commit `4b0570a`):**
+      - `clean verify` da raiz: código 0, Surefire 1244 e Failsafe 442, 0 falhas; cobertura domain 97,61% (530/543), application 99,53% (634/637) e total 98,26% (2090/2127).
+      - Admin: código 0, 29 testes, 0 falhas.
+    - **Revisões: 0 bloqueantes.**
+      - security-reviewer:
+        - S1: `redirectTo` no login do painel aceita URL externa. Conferido no JAR: o formulário do SBA é `method=post` sem `action`, então a query vai junto no envio.
+        - S2: `POST`/`DELETE /instances` permite registrar uma instância falsa `user-api`, que passaria a receber a credencial técnica.
+        - S3: Javadoc da linha 35.
+        - Riscos para o README: BCrypt no health público e health preso cerca de 30 s com o banco fora.
+      - code-reviewer:
+        - S1: 403 com texto de troca de senha na cadeia do Actuator;
+        - S2: ramo de 500 sem uso e duplicado;
+        - S3 a S6: Javadocs;
+        - S7: ArchUnit amarrado à assinatura;
+        - S8: teste do erro genérico fraco;
+        - S9: `doesNotContain("Authorization")` sujeito a falso positivo;
+        - S10: ADR 0004 desatualizado;
+        - S11: citar o `ReactivateEmployeeServiceTest#readsTargetWithLockInsideTransaction` como prova do E1.
+    - **Usuário escolheu B (01/12/2026):** S1 e S2 da segurança ficam como limitação no README e no ADR 0004; só ajustes de texto. Aplicados:
+      - Javadoc em `AdminSecurityConfiguration`, `SecurityConfiguration` e `EmployeeRepository`;
+      - ADR 0004 e cabeçalho do design.
+      - Os ajustes de teste (S7, S8, S9) e as sugestões S1, S2 e S11 do código ficam só registrados na verification.
+    - `clean verify` depois dos ajustes: raiz com código 0 (1244/442); Admin com código 0 (29).
+    - **T20 concluída:** `verification.md` da 006 escrita, `AI_USAGE.md` com as entradas da 006 (as specs 002–005 ainda faltam no `AI_USAGE.md`) e `tasks.md` com a T20 marcada.
+    - **Próximo:** commit `docs` da T20 (mensagem em `.review/commit-msg.txt`), aguardando aprovação. Depois, seguir a fila: 005 T15 (falha demonstrada), `AI_USAGE.md` das specs 002–005, fim de fase, PR, merge e repositório público.
+    - Depois: escrever a `verification.md` da 006 (as evidências do lote 3 estão em `.review/006-lote3-evidencias.md`), atualizar o `AI_USAGE.md` e propor o commit `docs` (que inclui o `tasks.md` com a T18 marcada).
+    - Worktrees antigas (`agent-acd3…` = 005 lote 1/`56ca534`, `agent-aad7…` = 004 lote 1/`3f3843a`, `agent-a8b4…` = 005 T09–T12/`b612848`, `agent-a957…` = 006 lote 1/`50c571a`), todas já integradas: **o usuário decidiu deixar como estão (01/12/2026)**. Não propor a remoção de novo.
+  - **Próximo: T20** (verification da 006, revisões `code-reviewer` + `security-reviewer` sobre `86ca021..4b0570a`, `AI_USAGE.md`). Depois: push de `50c571a` + `ddcc98f` + lote 3 para a `ci-test`, link do CI com os 2 jobs (fecha a T18) e T20 (verification e revisões).
 - (histórico) **SESSÃO ENCERRADA PELO USUÁRIO com o lote 3 em andamento (01/12/2026).**
   - O agente do lote 3 não entregou o relatório.
   - Na pasta principal, sem commit: `.env.example`, `.github/workflows/ci.yml`, `README.md`, `docker-compose.yml`, `scripts/smoke-test.ps1` e o novo `src/test/.../infrastructure/ActuatorConfigFilesTest.java`.

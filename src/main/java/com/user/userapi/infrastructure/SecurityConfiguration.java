@@ -25,7 +25,8 @@ import org.springframework.security.web.authentication.AuthenticationEntryPointF
 import org.springframework.security.web.firewall.RequestRejectedHandler;
 
 /**
- * Cadeia única do Spring Security (design 002, "Cadeia de filtros"; R002-22).
+ * Cadeia do Spring Security das rotas de negócio (design 002, "Cadeia de filtros"; R002-22), sem
+ * {@code securityMatcher}. O Actuator tem cadeia própria, em {@link ActuatorSecurityConfiguration} (spec 006).
  *
  * <ul>
  *   <li>Sem sessão HTTP, sem cookie, sem CSRF (a autenticação vai no cabeçalho {@code Authorization}, que o navegador

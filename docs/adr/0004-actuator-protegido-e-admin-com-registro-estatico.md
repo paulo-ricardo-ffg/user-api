@@ -1,6 +1,6 @@
 # 0004 — Actuator em cadeia de segurança própria e Spring Boot Admin com registro estático
 
-- **Status:** Aceito (01/12/2026) (01/12/2026, junto com o design da spec 006)
+- **Status:** Aceito (01/12/2026, junto com o design da spec 006)
 - **Data:** 01/12/2026
 - **Requisitos relacionados:** R006-01 a R006-11 (prompt mestre, seções 3 e 7.6; constituição, seções 3, 4 e 6)
 
@@ -29,7 +29,8 @@
 - O CI ganha um job paralelo para o Admin (verify e build da imagem, sem publicação).
 
 ## Riscos
-- **Compatibilidade não confirmada durante o design:** a última versão 3.5.x do SBA e o trem do Spring Cloud compatível com o Boot 3.5.16 precisam ser conferidos na fonte oficial antes do código do Admin (Dúvida D1 do design, bloqueante para o lote 2). Se não se confirmarem, a decisão 3 volta ao usuário. Não há troca automática para o cliente do SBA.
+- **Compatibilidade (resolvido em 01/12/2026):** durante o design, ela não estava confirmada. A T09 conferiu na fonte oficial e nos JARs o SBA **3.5.11** e o Spring Cloud **2025.0.3** (compatível com o Boot 3.5.x). O verificador de compatibilidade do Spring Cloud continua ligado e aceitou o Boot 3.5.16. Fontes no design da spec 006, em "Conferências do orquestrador".
 - **Janela de suporte:** SBA 3.5.x e o trem do Spring Cloud da linha 3.5 acompanham o fim do suporte OSS do Boot 3.5 (ADR 0001); registrar nas limitações e no caminho de migração para o Boot 4.
 - **Sem bloqueio por tentativas nem TLS** na credencial técnica e no painel: mitigado pela senha mínima de 12 caracteres e pela porta do painel só em `127.0.0.1`; registrado nas limitações.
-- O `.dockerignore` por Dockerfile depende do BuildKit (padrão no Docker atual e no Compose v2), a conferir na T14 da spec 006.
+- O `.dockerignore` por Dockerfile depende do BuildKit (padrão no Docker atual e no Compose v2). Conferido na T14 e na T17 da spec 006: contexto de 51,56 kB com o `admin-server/target/` presente na pasta.
+- **Riscos aceitos na revisão de segurança da spec 006 (decisão do usuário em 01/12/2026):** o `redirectTo` do login do painel não é restrito ao próprio painel, e o registro manual de instâncias (`POST /instances`) continua aberto para quem está logado. Ambos estão nas limitações do README.

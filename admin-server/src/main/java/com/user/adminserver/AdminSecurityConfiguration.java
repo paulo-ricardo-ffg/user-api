@@ -32,7 +32,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *       devolve o cabeçalho {@code X-XSRF-TOKEN}; por isso o cookie sem {@code HttpOnly} e o
  *       {@link CsrfTokenRequestAttributeHandler} (o padrão com XOR não aceita o valor lido do cookie); o
  *       {@link CsrfCookieFilter} garante que o cookie seja emitido em toda resposta. Diferente do
- *       exemplo oficial, nada é ignorado: não há clientes que se registram nem Actuator no Admin.</li>
+ *       exemplo oficial, nada é ignorado: não há clientes que se registram, e o {@code /actuator/health} do próprio
+ *       Admin fica atrás do login (decisão do usuário, design 006, "Actuator dentro do Admin").</li>
  *   <li>Sem {@code httpBasic} e sem {@code rememberMe}.</li>
  *   <li>Um único usuário em memória, com a senha em BCrypt. Por existir um {@link UserDetailsService}, o Boot não
  *       cria o usuário padrão nem registra "Using generated security password" (R006-11 CA-01).</li>
@@ -66,8 +67,8 @@ public class AdminSecurityConfiguration {
 
     /**
      * Carrega o token CSRF em toda requisição, para que o {@link CookieCsrfTokenRepository} grave o cookie
-     * {@code XSRF-TOKEN} (padrão para SPA da documentação do Spring Security 6.5; o {@code csrf.spa()} só existe a
-     * partir do 7.0). Sem isso, o cookie apagado no login não volta no {@code GET /} do painel, porque o token é
+     * {@code XSRF-TOKEN} (padrão para SPA da documentação do Spring Security 6.5; o {@code csrf.spa()} não existe no
+     * Spring Security 6.5.11, conferido com {@code javap}). Sem isso, o cookie apagado no login não volta no {@code GET /} do painel, porque o token é
      * diferido, e o logout pela UI recebe 403 (R006-07 CA-04). Não relaxa nenhuma verificação: só faz o token existir.
      */
     static final class CsrfCookieFilter extends OncePerRequestFilter {

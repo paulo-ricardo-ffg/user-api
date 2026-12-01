@@ -1,8 +1,8 @@
 # 006 — Spring Boot Admin e Actuator protegido (Fase 5): design
 
-- **Status:** Aprovado pelo usuário em 01/12/2026 (D1 confirmada pelo orquestrador; D2, D3 e D4 = A) (01/12/2026)
+- **Status:** Aprovado pelo usuário em 01/12/2026 (D1 confirmada pelo orquestrador; D2, D3 e D4 = A)
 - **Requisitos:** `requirements.md` desta pasta (aprovado pelo usuário em 01/12/2026). Respostas aplicadas: Dúvida 1 = **B** (registro estático no `admin-server` pela descoberta simples do Spring Cloud; **sem troca automática para A**); Dúvidas 2 a 11 = **A**.
-- **ADR:** `docs/adr/0004-actuator-protegido-e-admin-com-registro-estatico.md` (Proposto).
+- **ADR:** `docs/adr/0004-actuator-protegido-e-admin-com-registro-estatico.md` (Aceito em 01/12/2026).
 - **Depende de:** nenhuma spec em andamento. Toca em `SecurityConfiguration` só por convivência (cadeia nova, com ordem própria); a cadeia JWT existente não é alterada.
 
 Convenções (iguais às das specs 004 e 005):

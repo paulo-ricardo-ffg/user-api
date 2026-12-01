@@ -25,7 +25,9 @@ public interface EmployeeRepository {
      * Lê o funcionário com lock de linha ({@code PESSIMISTIC_WRITE}) até o fim da transação em curso; exige transação
      * aberta. Usado quando a decisão da política depende de cargo, departamento ou situação e a operação não grava o
      * funcionário (redefinição de senha, design 003, "Trava do alvo na redefinição"): um {@code PATCH} ou
-     * {@code DELETE} concorrente espera o commit em vez de mudar o alvo depois da decisão.
+     * {@code DELETE} concorrente espera o commit em vez de mudar o alvo depois da decisão. Também é o primeiro passo
+     * da reativação (design 003, correção E1). Ordem obrigatória das travas: funcionário antes da conta. Inverter a
+     * ordem num caso de uso novo permite deadlock com a redefinição de senha.
      */
     Optional<Employee> findByIdForUpdate(EmployeeId id);
 
