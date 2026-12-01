@@ -5,7 +5,20 @@
 - **Atualizado em:** 01/12/2026
 - **Fase:** 3 — segurança, na branch local `feat/fase-3-seguranca` (merge na `main` só ao fim da fase, com aprovação)
 
-## >>> FECHAMENTO (01/12/2026, noite) — leia primeiro <<<
+## >>> PROJETO PUBLICADO (01/12/2026, 20h12 UTC) <<<
+- Commit `4bb9ab2` (fechamento) com push.
+- **PR #1** (`feat/fase-3-seguranca` → `main`) com CI verde no evento `pull_request` (run `46733002164`), o que conclui a 005 T16. **Merge** pelo usuário (`c7afd65`).
+- **Repositório `paulo-ricardo-ffg/user-api` PÚBLICO**, com a `main` como branch padrão.
+- O CI da `main` depois do merge é o run `46735032652`: **verde** em `c7afd65`, com os dois jobs.
+  - Conferido contra falso positivo: todos os passos rodaram. Só foi pulado o relatório que roda após falha.
+  - Log com Surefire 1244, Failsafe 442 e Admin 29, todos com 0 falhas e 0 ignorados; 3× "All coverage checks have been met."; as duas imagens construídas.
+  - A árvore do `c7afd65` é idêntica à do `4bb9ab2` (`57ca2b1517`).
+- Esta atualização da memória vai por uma branch `docs/memoria-final` e um PR novo, cada passo com aprovação.
+- O `git fetch` local não funciona por SSH sem a passphrase; para conferir o remoto, usar `gh api`.
+- Branches `feat/fase-3-seguranca` e `ci-test` mantidas, assim como as worktrees.
+- Se houver ajuste depois disso: branch nova a partir da `main`, PR, e cada passo com aprovação.
+
+## >>> FECHAMENTO (01/12/2026, noite) — histórico <<<
 - **Specs 001–006 concluídas.**
   - T20 da 006 em `431503b`.
   - 005 T15 concluída na `ci-test`: `fc7e056` (falha proposital, run `46730823649` vermelho) e `f69a1dd` (revert, run `46731557743` verde, Surefire 1244, Failsafe 442, Admin 29). A branch `ci-test` e a worktree `.claude/worktrees/ci-test-demo` **ficam** (decisão do usuário).
