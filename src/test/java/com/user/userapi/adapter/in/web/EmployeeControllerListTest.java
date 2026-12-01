@@ -24,6 +24,10 @@ import com.user.userapi.application.employee.EmployeeSearchCriteria;
 import com.user.userapi.application.employee.PageQuery;
 import com.user.userapi.application.employee.PageResult;
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.GetEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ReactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ResetEmployeePasswordUseCase;
+import com.user.userapi.application.employee.port.in.UpdateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
 import com.user.userapi.application.employee.port.in.ListEmployeesUseCase;
 import com.user.userapi.application.employee.port.in.RegisterEmployeeUseCase;
@@ -42,14 +46,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 /**
  * T18: contrato de {@code GET /employees} (R001-09, R001-10).
  */
 @WebMvcTest(EmployeeController.class)
+@Import(ValidBearerTestConfiguration.class)
 @TestPropertySource(properties = "app.employee.email-domain=itau-unibanco.com.br")
 class EmployeeControllerListTest {
 
@@ -66,6 +73,18 @@ class EmployeeControllerListTest {
     private DeactivateEmployeeUseCase deactivateEmployeeUseCase;
 
     @MockitoBean
+    private GetEmployeeUseCase getEmployeeUseCase;
+
+    @MockitoBean
+    private UpdateEmployeeUseCase updateEmployeeUseCase;
+
+    @MockitoBean
+    private ReactivateEmployeeUseCase reactivateEmployeeUseCase;
+
+    @MockitoBean
+    private ResetEmployeePasswordUseCase resetEmployeePasswordUseCase;
+
+    @MockitoBean
     private DepartmentQuery departmentQuery;
 
     @BeforeEach
@@ -74,8 +93,8 @@ class EmployeeControllerListTest {
     }
 
     private void listReturns(List<Employee> items, long total) {
-        when(listEmployeesUseCase.list(any(), any())).thenAnswer(inv -> {
-            PageQuery page = inv.getArgument(1);
+        when(listEmployeesUseCase.list(any(), any(), any())).thenAnswer(inv -> {
+            PageQuery page = inv.getArgument(2);
             return new PageResult<>(items, total, page.page(), page.size());
         });
     }
@@ -111,8 +130,9 @@ class EmployeeControllerListTest {
             .andExpect(header().string("Link", not(containsString("rel=\"next\""))))
             .andExpect(header().string("Link", not(containsString("rel=\"prev\""))));
 
-        verify(listEmployeesUseCase).list(new EmployeeSearchCriteria(null, null, null, null, EmployeeStatus.ACTIVE),
-            new PageQuery(0, 20));
+        // O ator autenticado (relido pela cadeia de segurança) chega ao caso de uso (design 003)
+        verify(listEmployeesUseCase).list(eq(WebSecurityTestConfiguration.ADMIN),
+            eq(new EmployeeSearchCriteria(null, null, null, null, EmployeeStatus.ACTIVE)), eq(new PageQuery(0, 20)));
     }
 
     // R001-09 CA-02
@@ -151,9 +171,9 @@ class EmployeeControllerListTest {
             .andExpect(header().string("X-Page", "2"))
             .andExpect(header().string("X-Page-Size", "5"));
 
-        verify(listEmployeesUseCase).list(
-            new EmployeeSearchCriteria("sou", "ANA", "Tecnologia", Role.COORD, EmployeeStatus.INACTIVE),
-            new PageQuery(2, 5));
+        verify(listEmployeesUseCase).list(eq(WebSecurityTestConfiguration.ADMIN),
+            eq(new EmployeeSearchCriteria("sou", "ANA", "Tecnologia", Role.COORD, EmployeeStatus.INACTIVE)),
+            eq(new PageQuery(2, 5)));
     }
 
     // R001-10 CA-02: 45 itens, page=1&size=20 -> first/prev/next/last preservando os filtros
@@ -183,7 +203,7 @@ class EmployeeControllerListTest {
         mockMvc.perform(get("/employees").param("size", "100"))
             .andExpect(status().isOk())
             .andExpect(header().string("X-Page-Size", "100"));
-        verify(listEmployeesUseCase).list(any(), eq(new PageQuery(0, 100)));
+        verify(listEmployeesUseCase).list(any(), any(), eq(new PageQuery(0, 100)));
     }
 
     // R001-09 CA-07: role, status ou departamento inválido -> 400 com o nome do parâmetro
@@ -237,16 +257,26 @@ class EmployeeControllerListTest {
             Arguments.of("email", "ana\r\n"));
     }
 
-    // Design, correção 5: o caminho do Link é a rota fixa, nunca a URI bruta (parâmetros de matriz descartados)
+    // Design, correção 5: o caminho do Link é a rota fixa, nunca a URI bruta. Desde a spec 002 (decisão do usuário
+    // em 30/11/2026, opção A), o firewall padrão do Spring Security recusa parâmetros de matriz (";") antes do
+    // controller, com 400 em Problem Details; a URI bruta nunca chega à paginação nem à resposta.
     @Test
     void linkUsesFixedPathEvenWithMatrixParameters() throws Exception {
         listReturns(Collections.nCopies(20,
             activeEmployee("123456789", "Ana Souza", "ana.souza@itau-unibanco.com.br", "Tecnologia", Role.COORD)), 45);
 
-        mockMvc.perform(get("/employees;x=y").param("page", "1").param("size", "20"))
+        ResultActions rejected = mockMvc.perform(get("/employees;x=y").param("page", "1").param("size", "20"));
+
+        expectBadRequest(rejected);
+        rejected.andExpect(header().doesNotExist("Link"))
+            .andExpect(content().string(not(containsString(";x"))))
+            .andExpect(content().string(not(containsString("x=y"))))
+            .andExpect(jsonPath("$.errors").doesNotExist());
+        verifyNoInteractions(listEmployeesUseCase);
+
+        // Sem o parâmetro de matriz, a mesma consulta usa a rota fixa no Link (o comportamento original da correção 5).
+        mockMvc.perform(get("/employees").param("page", "1").param("size", "20"))
             .andExpect(status().isOk())
-            .andExpect(header().string("Link", not(containsString(";x"))))
-            .andExpect(header().string("Link", not(containsString("x=y"))))
             .andExpect(header().string("Link",
                 "</employees?page=0&size=20>; rel=\"first\", "
                     + "</employees?page=0&size=20>; rel=\"prev\", "
@@ -268,7 +298,7 @@ class EmployeeControllerListTest {
                 "</employees?page=0&size=100>; rel=\"first\", "
                     + "</employees?page=0&size=100>; rel=\"prev\", "
                     + "</employees?page=0&size=100>; rel=\"last\""));
-        verify(listEmployeesUseCase).list(any(), eq(new PageQuery(21474837, 100)));
+        verify(listEmployeesUseCase).list(any(), any(), eq(new PageQuery(21474837, 100)));
     }
 
     // R001-10 CA-03: size acima de 100, abaixo de 1 ou page negativa -> 400

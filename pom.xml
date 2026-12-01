@@ -23,6 +23,9 @@
 		<springdoc.version>2.8.17</springdoc.version>
 		<archunit.version>1.5.1</archunit.version>
 		<jacoco.version>0.8.16</jacoco.version>
+		<!-- Vazia de propósito: garante que @{argLine} exista mesmo sem o prepare-agent do JaCoCo
+		     (ex.: -Djacoco.skip=true). Recomendação do prepare-agent-mojo do JaCoCo e do Javadoc do Mockito 5. -->
+		<argLine/>
 	</properties>
 
 	<dependencies>
@@ -62,11 +65,27 @@
 			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
 			<version>${springdoc.version}</version>
 		</dependency>
+		<!-- Spring Security como resource server JWT (R002-07); traz Nimbus e BCrypt. Versão do BOM do Boot -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+		</dependency>
+		<!-- Actuator com health, info e metrics para o Spring Boot Admin (spec 006, R006-01). Versão do BOM do Boot -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
 
 		<!-- Testes: JUnit 5, Mockito, AssertJ, MockMvc (D12) -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- MockMvc com a cadeia do Spring Security nos testes web (spec 002) -->
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-test</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<!-- Regras de camadas no build (R001-01 CA-04) -->
@@ -99,13 +118,51 @@
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+				<!-- Gera META-INF/build-info.properties (nome e versão no /actuator/info; spec 006, Dúvida 2 = A) -->
+				<executions>
+					<execution>
+						<goals>
+							<goal>build-info</goal>
+						</goals>
+					</execution>
+				</executions>
 			</plugin>
-			<!-- Roda os testes *IT na fase verify (configuração herdada do parent do Boot) -->
+			<!-- Expõe o caminho de cada dependência como propriedade groupId:artifactId:type
+			     (fase initialize); usado para carregar o mockito-core como agente (R005-05).
+			     Versão gerenciada pelo parent do Boot. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-dependency-plugin</artifactId>
+				<executions>
+					<execution>
+						<goals>
+							<goal>properties</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<!-- Testes unitários: @{argLine} (substituição tardia) preserva o agente do JaCoCo;
+			     o Mockito entra como agente explícito, sem auto-anexação dinâmica (R005-05) -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
+				</configuration>
+			</plugin>
+			<!-- Roda os testes *IT na fase verify (execuções herdadas do parent do Boot);
+			     mesmo argLine do Surefire: JaCoCo + agente do Mockito -->
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-failsafe-plugin</artifactId>
+				<configuration>
+					<argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
+				</configuration>
 			</plugin>
-			<!-- Cobertura: só relatório nesta fase; a meta (check) entra na Fase 4 -->
+			<!-- Cobertura (R005-04): um único jacoco.exec com unitários e *IT; relatório completo,
+			     relatórios por camada e metas de linhas. Declarado depois do Failsafe para que
+			     report e check rodem depois de failsafe:verify. Nenhuma classe é excluída: o
+			     includes das execuções por camada só recorta a meta, não a medição. -->
 			<plugin>
 				<groupId>org.jacoco</groupId>
 				<artifactId>jacoco-maven-plugin</artifactId>
@@ -123,6 +180,101 @@
 						<goals>
 							<goal>report</goal>
 						</goals>
+					</execution>
+					<execution>
+						<id>report-domain</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>report</goal>
+						</goals>
+						<configuration>
+							<includes>
+								<include>com/user/userapi/domain/**</include>
+							</includes>
+							<outputDirectory>${project.reporting.outputDirectory}/jacoco-domain</outputDirectory>
+						</configuration>
+					</execution>
+					<execution>
+						<id>report-application</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>report</goal>
+						</goals>
+						<configuration>
+							<includes>
+								<include>com/user/userapi/application/**</include>
+							</includes>
+							<outputDirectory>${project.reporting.outputDirectory}/jacoco-application</outputDirectory>
+						</configuration>
+					</execution>
+					<execution>
+						<id>check-total</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>check</goal>
+						</goals>
+						<configuration>
+							<rules>
+								<rule>
+									<element>BUNDLE</element>
+									<limits>
+										<limit>
+											<counter>LINE</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>0.80</minimum>
+										</limit>
+									</limits>
+								</rule>
+							</rules>
+						</configuration>
+					</execution>
+					<execution>
+						<id>check-domain</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>check</goal>
+						</goals>
+						<configuration>
+							<includes>
+								<include>com/user/userapi/domain/**</include>
+							</includes>
+							<rules>
+								<rule>
+									<element>BUNDLE</element>
+									<limits>
+										<limit>
+											<counter>LINE</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>0.90</minimum>
+										</limit>
+									</limits>
+								</rule>
+							</rules>
+						</configuration>
+					</execution>
+					<execution>
+						<id>check-application</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>check</goal>
+						</goals>
+						<configuration>
+							<includes>
+								<include>com/user/userapi/application/**</include>
+							</includes>
+							<rules>
+								<rule>
+									<element>BUNDLE</element>
+									<limits>
+										<limit>
+											<counter>LINE</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>0.90</minimum>
+										</limit>
+									</limits>
+								</rule>
+							</rules>
+						</configuration>
 					</execution>
 				</executions>
 			</plugin>

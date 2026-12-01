@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: admin-server
+  cloud:
+    discovery:
+      client:
+        simple:
+          # Registro estático da API (spec 006, Dúvida 1 = B): a API não conhece o Admin.
+          instances:
+            user-api:
+              - uri: ${USER_API_URL:http://app:8080}
+  boot:
+    admin:
+      ui:
+        title: user-api Admin
+      instance-auth:
+        # Credencial técnica da API (a mesma do app no Compose). Sem padrão: sem ela o Admin não sobe.
+        # Fica fora dos metadados da instância, que o painel exibe (Dúvida D2 = A; R006-11 CA-03).
+        service-map:
+          user-api:
+            user-name: ${APP_SECURITY_ACTUATOR_USERNAME}
+            user-password: ${APP_SECURITY_ACTUATOR_PASSWORD}
+server:
+  port: 8080
+  servlet:
+    session:
+      cookie:
+        same-site: strict
+admin:
+  security:
+    # Login do painel (spec 006). Sem valor padrão: sem elas o Admin não sobe (R006-07 CA-05).
+    username: ${ADMIN_SERVER_USERNAME:}
+    password: ${ADMIN_SERVER_PASSWORD:}

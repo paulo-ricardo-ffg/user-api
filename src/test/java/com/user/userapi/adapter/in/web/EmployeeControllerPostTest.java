@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItems;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -19,10 +20,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.user.userapi.application.account.TemporaryPassword;
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
 import com.user.userapi.application.employee.EmployeeIdGenerationException;
+import com.user.userapi.application.employee.EmployeeOperationForbiddenException;
+import com.user.userapi.application.employee.EmployeeWithTemporaryPassword;
 import com.user.userapi.application.employee.RegisterEmployeeCommand;
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.GetEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ReactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ResetEmployeePasswordUseCase;
+import com.user.userapi.application.employee.port.in.UpdateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
 import com.user.userapi.application.employee.port.in.ListEmployeesUseCase;
 import com.user.userapi.application.employee.port.in.RegisterEmployeeUseCase;
@@ -42,6 +50,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -51,10 +60,13 @@ import org.springframework.test.web.servlet.ResultActions;
  * T17: contrato de {@code POST /employees} (R001-02 CA-04, R001-03 a R001-08, R001-12).
  */
 @WebMvcTest(EmployeeController.class)
+@Import(ValidBearerTestConfiguration.class)
 @TestPropertySource(properties = "app.employee.email-domain=itau-unibanco.com.br")
 class EmployeeControllerPostTest {
 
     private static final String VALID_EMAIL = "ana.souza@itau-unibanco.com.br";
+    /** Senha temporária fictícia devolvida pelo caso de uso falso. */
+    private static final TemporaryPassword TEMPORARY = new TemporaryPassword("TemporariaFicticia20");
 
     @Autowired
     private MockMvc mockMvc;
@@ -70,6 +82,18 @@ class EmployeeControllerPostTest {
 
     @MockitoBean
     private DeactivateEmployeeUseCase deactivateEmployeeUseCase;
+
+    @MockitoBean
+    private GetEmployeeUseCase getEmployeeUseCase;
+
+    @MockitoBean
+    private UpdateEmployeeUseCase updateEmployeeUseCase;
+
+    @MockitoBean
+    private ReactivateEmployeeUseCase reactivateEmployeeUseCase;
+
+    @MockitoBean
+    private ResetEmployeePasswordUseCase resetEmployeePasswordUseCase;
 
     @MockitoBean
     private DepartmentQuery departmentQuery;
@@ -110,9 +134,10 @@ class EmployeeControllerPostTest {
     private enum Absent { VALUE }
 
     private void registerReturnsEmployeeFromCommand(String id) {
-        when(registerEmployeeUseCase.register(any())).thenAnswer(inv -> {
-            RegisterEmployeeCommand command = inv.getArgument(0);
-            return activeEmployee(id, command.name(), command.email(), command.department(), command.role());
+        when(registerEmployeeUseCase.register(any(), any())).thenAnswer(inv -> {
+            RegisterEmployeeCommand command = inv.getArgument(1);
+            return new EmployeeWithTemporaryPassword(
+                activeEmployee(id, command.name(), command.email(), command.department(), command.role()), TEMPORARY);
         });
     }
 
@@ -138,7 +163,7 @@ class EmployeeControllerPostTest {
             .andExpect(jsonPath("$.updatedAt").doesNotExist());
 
         ArgumentCaptor<RegisterEmployeeCommand> command = ArgumentCaptor.forClass(RegisterEmployeeCommand.class);
-        verify(registerEmployeeUseCase).register(command.capture());
+        verify(registerEmployeeUseCase).register(eq(WebSecurityTestConfiguration.ADMIN), command.capture());
         assertThat(command.getValue().name()).isEqualTo("Ana Souza");
         assertThat(command.getValue().email()).isEqualTo("Ana.Souza@ITAU-UNIBANCO.COM.BR");
         assertThat(command.getValue().department()).isEqualTo("Tecnologia");
@@ -340,7 +365,7 @@ class EmployeeControllerPostTest {
     // R001-05 CA-01, CA-02
     @Test
     void duplicateEmailReturns409() throws Exception {
-        when(registerEmployeeUseCase.register(any())).thenThrow(new EmailAlreadyInUseException());
+        when(registerEmployeeUseCase.register(any(), any())).thenThrow(new EmailAlreadyInUseException());
 
         expectProblem(postBody(validBody()), 409);
     }
@@ -348,7 +373,7 @@ class EmployeeControllerPostTest {
     // R001-02 CA-03: geração de id esgotada -> 500 genérico sem detalhe interno
     @Test
     void idGenerationFailureReturnsGeneric500() throws Exception {
-        when(registerEmployeeUseCase.register(any())).thenThrow(new EmployeeIdGenerationException());
+        when(registerEmployeeUseCase.register(any(), any())).thenThrow(new EmployeeIdGenerationException());
 
         ResultActions result = postBody(validBody());
 
@@ -360,7 +385,7 @@ class EmployeeControllerPostTest {
     // R001-06 CA-02 (defesa em profundidade): a rejeição do domínio/aplicação também vira erro de campo
     @Test
     void domainValidationErrorBecomesFieldError() throws Exception {
-        when(registerEmployeeUseCase.register(any())).thenThrow(
+        when(registerEmployeeUseCase.register(any(), any())).thenThrow(
             new InvalidEmployeeDataException("department", "Departamento não permitido."));
 
         ResultActions result = postBody(validBody());
@@ -375,5 +400,41 @@ class EmployeeControllerPostTest {
         mockMvc.perform(post("/employees").contentType(MediaType.TEXT_PLAIN).content("Ana Souza"))
             .andExpect(status().is4xxClientError());
         verifyNoInteractions(registerEmployeeUseCase);
+    }
+
+    // ---- Spec 003 (T14): senha temporária na resposta (R003-07) e 403 da política (R003-06, R003-19) ----
+
+    // R003-07 CA-01, R003-18 CA-01: 201 com Location, os campos do registro, a senha temporária e no-store
+    @Test
+    void createdResponseHasTemporaryPasswordAndNoStore() throws Exception {
+        registerReturnsEmployeeFromCommand("123456789");
+
+        postBody(validBody())
+            .andExpect(status().isCreated())
+            .andExpect(header().string("Location", "/employees/123456789"))
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.id").value("123456789"))
+            .andExpect(jsonPath("$.name").value("Ana Souza"))
+            .andExpect(jsonPath("$.email").value(VALID_EMAIL))
+            .andExpect(jsonPath("$.department").value("Tecnologia"))
+            .andExpect(jsonPath("$.role").value("TEAM_MEMBER"))
+            .andExpect(jsonPath("$.status").value("ACTIVE"))
+            .andExpect(jsonPath("$.temporaryPassword").value(TEMPORARY.value()))
+            .andExpect(jsonPath("$.passwordHash").doesNotExist());
+    }
+
+    // R003-06 CA-01, CA-03, R003-19 CA-01: criação proibida -> 403 em Problem Details, distinto da troca obrigatória
+    @Test
+    void forbiddenCreationReturns403Problem() throws Exception {
+        when(registerEmployeeUseCase.register(any(), any())).thenThrow(new EmployeeOperationForbiddenException());
+
+        ResultActions result = postBody(validBody());
+
+        expectProblem(result, 403);
+        result.andExpect(jsonPath("$.title").value("Acesso negado"))
+            .andExpect(jsonPath("$.detail").value("Você não tem permissão para esta operação."))
+            .andExpect(jsonPath("$.errors").doesNotExist())
+            .andExpect(jsonPath("$.temporaryPassword").doesNotExist())
+            .andExpect(header().doesNotExist("Location"));
     }
 }

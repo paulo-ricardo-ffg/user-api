@@ -7,13 +7,13 @@ import com.user.userapi.application.employee.EmployeeSearchCriteria;
 import com.user.userapi.application.employee.PageQuery;
 import com.user.userapi.application.employee.PageResult;
 import com.user.userapi.application.employee.port.out.EmployeeRepository;
+import com.user.userapi.domain.authorization.ListingScope;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
@@ -21,10 +21,13 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * {@link EmployeeRepository} implementado com Spring Data JPA. Cada chamada roda na transação do próprio
- * repositório; a consistência depende das constraints do banco e da coluna {@code @Version}.
+ * repositório (ou entra na transação aberta pelo {@code TransactionRunner}); a consistência depende das constraints
+ * do banco e da coluna {@code @Version}. A exceção é {@link #findByIdForUpdate}, que exige transação já aberta.
  */
 @Component
 public class EmployeePersistenceAdapter implements EmployeeRepository {
@@ -46,6 +49,12 @@ public class EmployeePersistenceAdapter implements EmployeeRepository {
         return repository.existsById(id.value());
     }
 
+    /** Conta funcionários em qualquer status; tabela pequena, a contagem simples basta. */
+    @Override
+    public boolean existsAny() {
+        return repository.count() > 0;
+    }
+
     @Override
     public boolean existsByEmail(Email email) {
         return repository.existsByEmail(email.value());
@@ -56,12 +65,19 @@ public class EmployeePersistenceAdapter implements EmployeeRepository {
         return repository.findById(id.value()).map(mapper::toDomain);
     }
 
+    /** O lock de linha só faz sentido até o fim de uma transação maior; fora dela, falha (MANDATORY). */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Employee> findByIdForUpdate(EmployeeId id) {
+        return repository.findByIdForUpdate(id.value()).map(mapper::toDomain);
+    }
+
     @Override
     public Employee saveNew(Employee employee) {
         try {
             return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(employee)));
         } catch (DataIntegrityViolationException violation) {
-            String constraint = constraintName(violation);
+            String constraint = ConstraintViolations.nameOf(violation);
             if (EMAIL_UNIQUE_CONSTRAINT.equalsIgnoreCase(constraint)) {
                 throw new EmailAlreadyInUseException();
             }
@@ -72,18 +88,32 @@ public class EmployeePersistenceAdapter implements EmployeeRepository {
         }
     }
 
+    /**
+     * Grava as mudanças de um funcionário existente. Colisão de versão vira {@link EmployeeConcurrentUpdateException};
+     * e-mail tomado por outro registro entre a verificação e a gravação (corrida no {@code PATCH}) vira
+     * {@link EmailAlreadyInUseException} (R003-03 CA-05).
+     */
     @Override
     public Employee update(Employee employee) {
         try {
             return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(employee)));
         } catch (OptimisticLockingFailureException collision) {
             throw new EmployeeConcurrentUpdateException();
+        } catch (DataIntegrityViolationException violation) {
+            if (EMAIL_UNIQUE_CONSTRAINT.equalsIgnoreCase(ConstraintViolations.nameOf(violation))) {
+                throw new EmailAlreadyInUseException();
+            }
+            throw violation;
         }
     }
 
+    /**
+     * A mesma especificação (filtros AND alcance) vai para a página e para a contagem do atalho de página enorme,
+     * então o total e o {@code Link} contam só o alcance do ator (R003-04 CA-06 a CA-08).
+     */
     @Override
-    public PageResult<Employee> search(EmployeeSearchCriteria criteria, PageQuery page) {
-        Specification<EmployeeJpaEntity> specification = EmployeeSpecifications.matching(criteria);
+    public PageResult<Employee> search(EmployeeSearchCriteria criteria, ListingScope scope, PageQuery page) {
+        Specification<EmployeeJpaEntity> specification = EmployeeSpecifications.matching(criteria, scope);
         // O JPA recebe o deslocamento como int: acima de Integer.MAX_VALUE a página com certeza está vazia, então
         // só contamos os registros, para devolver o total real sem estourar (R001-10 CA-06).
         if ((long) page.page() * page.size() > Integer.MAX_VALUE) {
@@ -93,17 +123,5 @@ public class EmployeePersistenceAdapter implements EmployeeRepository {
         Page<EmployeeJpaEntity> result = repository.findAll(specification, pageRequest);
         return new PageResult<>(result.getContent().stream().map(mapper::toDomain).toList(),
             result.getTotalElements(), page.page(), page.size());
-    }
-
-    /** Nome da constraint violada informado pelo Hibernate, ou {@code null} quando desconhecido. */
-    private static String constraintName(DataIntegrityViolationException violation) {
-        Throwable cause = violation;
-        while (cause != null) {
-            if (cause instanceof ConstraintViolationException hibernateViolation) {
-                return hibernateViolation.getConstraintName();
-            }
-            cause = cause.getCause() == cause ? null : cause.getCause();
-        }
-        return null;
     }
 }

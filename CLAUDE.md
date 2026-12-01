@@ -1,6 +1,6 @@
 # user-api: API de gestão de colaboradores
 
-API REST interna (banco fictício) para gerenciar colaboradores, com DDD, arquitetura hexagonal e SDD. Solução de desafio técnico. Prazo: 01/12/2026, 12h.
+API REST interna (banco fictício) para gerenciar colaboradores, com DDD, arquitetura hexagonal e SDD. Solução de desafio técnico. Prazo: 02/12/2026, 10h (alterado pelo usuário em 30/11/2026; antes 01/12, 12h).
 
 ## Regras essenciais
 - Converse em **português**. Código, endpoints e tabelas em inglês. Datas na documentação em **DD/MM/AAAA**.

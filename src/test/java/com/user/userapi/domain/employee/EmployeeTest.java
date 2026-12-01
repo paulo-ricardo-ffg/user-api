@@ -182,6 +182,180 @@ class EmployeeTest {
         assertThat(first).isNotEqualTo(otherId);
     }
 
+    private static Employee activeTeamMember() {
+        return Employee.restore(ID, "Ana Souza", EMAIL, DEPARTMENT, Role.TEAM_MEMBER, EmployeeStatus.ACTIVE,
+            CREATED, CREATED, 2L);
+    }
+
+    private static Employee inactiveTeamMember() {
+        return Employee.restore(ID, "Ana Souza", EMAIL, DEPARTMENT, Role.TEAM_MEMBER, EmployeeStatus.INACTIVE,
+            CREATED, CREATED, 2L);
+    }
+
+    // R003-08: rename aplica o strip e as mesmas regras do cadastro (R001-03)
+    @Test
+    void renameStripsAndValidatesName() {
+        Employee employee = activeTeamMember();
+
+        employee.rename("  Ana Nova  ", LATER);
+
+        assertThat(employee.name()).isEqualTo("Ana Nova");
+        for (String invalid : List.of("A", "   ", "a".repeat(101), "Ana\u0000Nova")) {
+            assertThatThrownBy(() -> employee.rename(invalid, LATER.plusSeconds(60)))
+                .isInstanceOf(InvalidEmployeeDataException.class)
+                .satisfies(e -> assertThat(((InvalidEmployeeDataException) e).field()).isEqualTo("name"));
+        }
+        assertThatThrownBy(() -> employee.rename(null, LATER)).isInstanceOf(InvalidEmployeeDataException.class);
+        assertThat(employee.name()).isEqualTo("Ana Nova");
+        assertThat(employee.updatedAt()).isEqualTo(LATER);
+    }
+
+    // R003-08
+    @Test
+    void changeEmailReplacesEmail() {
+        Employee employee = activeTeamMember();
+        Email newEmail = Email.of(" Ana.Nova@ITAU-UNIBANCO.COM.BR ", DOMAIN);
+
+        employee.changeEmail(newEmail, LATER);
+
+        assertThat(employee.email().value()).isEqualTo("ana.nova@itau-unibanco.com.br");
+        assertThatThrownBy(() -> employee.changeEmail(null, LATER)).isInstanceOf(InvalidEmployeeDataException.class);
+    }
+
+    // R003-08, R003-09
+    @Test
+    void transferToChangesDepartment() {
+        Employee employee = activeTeamMember();
+
+        employee.transferTo(new Department("Arquitetura"), LATER);
+
+        assertThat(employee.department()).isEqualTo(new Department("Arquitetura"));
+        assertThatThrownBy(() -> employee.transferTo(null, LATER)).isInstanceOf(InvalidEmployeeDataException.class);
+    }
+
+    // R003-08, R003-09
+    @Test
+    void changeRoleChangesRole() {
+        Employee employee = activeTeamMember();
+
+        employee.changeRole(Role.COORD, LATER);
+
+        assertThat(employee.role()).isEqualTo(Role.COORD);
+        assertThatThrownBy(() -> employee.changeRole(null, LATER)).isInstanceOf(InvalidEmployeeDataException.class);
+    }
+
+    // Design 003: todo método com intenção atualiza a data de atualização e preserva funcional, criação e versão
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("intentMethods")
+    void intentMethodsUpdateTimestamp(String description, IntentMethod method) {
+        Employee employee = activeTeamMember();
+
+        method.apply(employee, LATER);
+
+        assertThat(employee.updatedAt()).isEqualTo(LATER);
+        assertThat(employee.createdAt()).isEqualTo(CREATED);
+        assertThat(employee.id()).isEqualTo(ID);
+        assertThat(employee.version()).isEqualTo(2L);
+        assertThat(employee.status()).isEqualTo(EmployeeStatus.ACTIVE);
+    }
+
+    // Design 003: os métodos com intenção recusam funcionário inativo (defesa) e exigem o instante
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("intentMethods")
+    void intentMethodsRejectInactive(String description, IntentMethod method) {
+        Employee employee = inactiveTeamMember();
+
+        assertThatThrownBy(() -> method.apply(employee, LATER)).isInstanceOf(EmployeeAlreadyInactiveException.class);
+        assertThatThrownBy(() -> method.apply(activeTeamMember(), null))
+            .isInstanceOf(InvalidEmployeeDataException.class);
+
+        assertThat(employee.name()).isEqualTo("Ana Souza");
+        assertThat(employee.email()).isEqualTo(EMAIL);
+        assertThat(employee.department()).isEqualTo(DEPARTMENT);
+        assertThat(employee.role()).isEqualTo(Role.TEAM_MEMBER);
+        assertThat(employee.updatedAt()).isEqualTo(CREATED);
+    }
+
+    @FunctionalInterface
+    interface IntentMethod {
+        void apply(Employee employee, Instant now);
+    }
+
+    static Stream<Arguments> intentMethods() {
+        return Stream.of(
+            Arguments.of("rename", (IntentMethod) (e, now) -> e.rename("Ana Nova", now)),
+            Arguments.of("changeEmail", (IntentMethod) (e, now) ->
+                e.changeEmail(Email.of("ana.nova@itau-unibanco.com.br", DOMAIN), now)),
+            Arguments.of("transferTo", (IntentMethod) (e, now) -> e.transferTo(new Department("Arquitetura"), now)),
+            Arguments.of("changeRole", (IntentMethod) (e, now) -> e.changeRole(Role.COORD, now)));
+    }
+
+    // R003-12 CA-01: reativação mantém funcional e dados, volta a ACTIVE e atualiza a data
+    @Test
+    void reactivateInactiveBecomesActive() {
+        Employee employee = inactiveTeamMember();
+
+        employee.reactivate(LATER);
+
+        assertThat(employee.status()).isEqualTo(EmployeeStatus.ACTIVE);
+        assertThat(employee.isActive()).isTrue();
+        assertThat(employee.updatedAt()).isEqualTo(LATER);
+        assertThat(employee.id()).isEqualTo(ID);
+        assertThat(employee.name()).isEqualTo("Ana Souza");
+        assertThat(employee.email()).isEqualTo(EMAIL);
+        assertThat(employee.department()).isEqualTo(DEPARTMENT);
+        assertThat(employee.role()).isEqualTo(Role.TEAM_MEMBER);
+        assertThatThrownBy(() -> inactiveTeamMember().reactivate(null))
+            .isInstanceOf(InvalidEmployeeDataException.class);
+    }
+
+    // R003-12 CA-03: reativar um ativo é conflito, e nada muda
+    @Test
+    void reactivateActiveThrowsAlreadyActive() {
+        Employee employee = activeTeamMember();
+
+        assertThatThrownBy(() -> employee.reactivate(LATER))
+            .isInstanceOf(EmployeeAlreadyActiveException.class)
+            .isInstanceOf(DomainException.class);
+
+        assertThat(employee.status()).isEqualTo(EmployeeStatus.ACTIVE);
+        assertThat(employee.updatedAt()).isEqualTo(CREATED);
+    }
+
+    // R003-10 CA-02 a CA-04: valor igual ao atual não é mudança; campos ausentes também não
+    @Test
+    void changedFieldsIgnoresEqualValues() {
+        Employee employee = activeTeamMember();
+
+        assertThat(employee.changedFields(new EmployeeUpdate("Ana Souza", EMAIL, DEPARTMENT, Role.TEAM_MEMBER)))
+            .isEmpty();
+        assertThat(employee.changedFields(new EmployeeUpdate("Ana Nova", null, DEPARTMENT, null)))
+            .containsExactly(EmployeeField.NAME);
+        assertThat(employee.changedFields(new EmployeeUpdate(null, null, new Department("Arquitetura"), Role.COORD)))
+            .containsExactlyInAnyOrder(EmployeeField.DEPARTMENT, EmployeeField.ROLE);
+        assertThat(employee.changedFields(new EmployeeUpdate("Ana Nova",
+                Email.of("ana.nova@itau-unibanco.com.br", DOMAIN), new Department("Arquitetura"), Role.MANAGER)))
+            .containsExactlyInAnyOrder(EmployeeField.NAME, EmployeeField.EMAIL, EmployeeField.DEPARTMENT,
+                EmployeeField.ROLE);
+        assertThat(employee.name()).isEqualTo("Ana Souza");
+        assertThat(employee.updatedAt()).isEqualTo(CREATED);
+    }
+
+    // R003-10 CA-03: nome comparado depois do strip; e-mail pelo valor normalizado (só a caixa muda: sem mudança)
+    @Test
+    void changedFieldsComparesStrippedNameAndNormalizedEmail() {
+        Employee employee = activeTeamMember();
+
+        assertThat(employee.changedFields(new EmployeeUpdate("   Ana Souza  ", null, null, null))).isEmpty();
+        assertThat(employee.changedFields(new EmployeeUpdate(null,
+            Email.of(" ANA.SOUZA@Itau-Unibanco.com.br ", DOMAIN), null, null))).isEmpty();
+        assertThat(employee.changedFields(new EmployeeUpdate("ana souza", null, null, null)))
+            .containsExactly(EmployeeField.NAME);
+        assertThat(employee.changedFields(new EmployeeUpdate(null, null, new Department("tecnologia"), null)))
+            .containsExactly(EmployeeField.DEPARTMENT);
+        assertThatThrownBy(() -> employee.changedFields(null)).isInstanceOf(InvalidEmployeeDataException.class);
+    }
+
     // R001-01: sem setters públicos genéricos
     @Test
     void hasNoPublicSetters() {

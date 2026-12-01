@@ -6,6 +6,12 @@
 FROM eclipse-temurin:21-jdk-noble AS build
 WORKDIR /workspace
 
+# unzip só no estágio de build: sem ele, o mvnw baixa o .tar.gz do Maven e o compara com o distributionSha256Sum,
+# que é o do .zip (o mesmo usado pelo mvnw.cmd no Windows), e a validação falha. A imagem final não o contém.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends unzip \
+    && rm -rf /var/lib/apt/lists/*
+
 # Wrapper e pom primeiro: a camada de dependências fica em cache enquanto o pom não mudar.
 COPY mvnw pom.xml ./
 COPY .mvn/ .mvn/

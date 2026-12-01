@@ -7,7 +7,7 @@ Você vai construir, em fases, uma API interna de um banco para gerenciar colabo
 Contexto:
 - Ambiente: **Windows**, usando Claude Code.
 - Minha experiência com Java e Spring é **básica**. Preciso entender e defender tudo o que for entregue.
-- Prazo: **terça-feira, 01/12/2026, às 12h** (America/Sao_Paulo).
+- Prazo: **quarta-feira, 02/12/2026, às 10h** (America/Sao_Paulo). Alterado pelo usuário em 30/11/2026; o prazo anterior era terça-feira, 01/12/2026, às 12h. Escopo mantido inteiro.
 - Converse comigo em português.
 
 Este documento registra decisões que eu já aprovei. Não as troque por conta própria. Se encontrar contradição, lacuna que afete comportamento ou segurança, ou incompatibilidade técnica, pare e me pergunte, com opções e uma recomendação. Detalhes internos e reversíveis você pode decidir, registrando-os na especificação.
@@ -396,10 +396,10 @@ Spring Boot Admin, skills e hooks restantes e `how-to-evolve.md`.
 | Até | Meta |
 |---|---|
 | Domingo, 29/11, à noite | Fases 0 a 2 |
-| Segunda, 30/11, à tarde | Fase 3 |
-| Segunda, 30/11, à noite | Fase 4 e, se houver tempo, Fase 5 |
-| Terça, 01/12, até 10h | **Somente** correções, verificação final, publicação e envio |
-| Terça, 01/12, 12h | Prazo final |
+| Segunda, 30/11, à noite | Spec 002 (Fase 3) |
+| Terça, 01/12 | Specs 003 e 004 (Fase 3), Fase 4 e Fase 5 (meta do usuário: terminar na madrugada) |
+| Quarta, 02/12, até 8h | **Somente** correções, verificação final, publicação e envio |
+| Quarta, 02/12, 10h | Prazo final (alterado pelo usuário em 30/11/2026) |
 
 Se um ponto de controle estiver em risco, avise **antes**, com opções. Os cortes começam pelo fim (Fase 5, depois Fase 4). Nunca corte requisitos da seção 2, os testes obrigatórios ou a honestidade da documentação. Cortes exigem minha aprovação e aparecem nas limitações do README.
 

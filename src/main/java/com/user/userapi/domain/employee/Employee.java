@@ -1,7 +1,10 @@
 package com.user.userapi.domain.employee;
 
 import java.time.Instant;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Raiz do agregado funcionário. O estado só muda por métodos que revelam a intenção.
@@ -12,10 +15,10 @@ public final class Employee {
     public static final int NAME_MAX_LENGTH = 100;
 
     private final EmployeeId id;
-    private final String name;
-    private final Email email;
-    private final Department department;
-    private final Role role;
+    private String name;
+    private Email email;
+    private Department department;
+    private Role role;
     private final Instant createdAt;
     private final Long version;
     private EmployeeStatus status;
@@ -57,6 +60,80 @@ public final class Employee {
         }
         this.status = EmployeeStatus.INACTIVE;
         this.updatedAt = now;
+    }
+
+    /**
+     * Troca o nome, com as mesmas regras do cadastro (R001-03): {@code strip}, 2 a 100 caracteres, sem caractere de
+     * controle. Só para funcionário ativo.
+     */
+    public void rename(String newName, Instant now) {
+        requireActiveAt(now);
+        this.name = validName(newName);
+        this.updatedAt = now;
+    }
+
+    /** Troca o e-mail (já normalizado pelo {@link Email}). Só para funcionário ativo. */
+    public void changeEmail(Email newEmail, Instant now) {
+        requireActiveAt(now);
+        this.email = required(newEmail, "email");
+        this.updatedAt = now;
+    }
+
+    /** Transfere o funcionário para outro departamento. Só para funcionário ativo. */
+    public void transferTo(Department newDepartment, Instant now) {
+        requireActiveAt(now);
+        this.department = required(newDepartment, "department");
+        this.updatedAt = now;
+    }
+
+    /** Muda o cargo. Quem pode mudar para qual cargo é decidido pela política de autorização. */
+    public void changeRole(Role newRole, Instant now) {
+        requireActiveAt(now);
+        this.role = required(newRole, "role");
+        this.updatedAt = now;
+    }
+
+    /**
+     * Reativa um funcionário excluído, mantendo funcional e dados (R003-12 CA-01). Se já estiver ativo, lança
+     * {@link EmployeeAlreadyActiveException} (R003-12 CA-03).
+     */
+    public void reactivate(Instant now) {
+        required(now, "updatedAt");
+        if (status == EmployeeStatus.ACTIVE) {
+            throw new EmployeeAlreadyActiveException();
+        }
+        this.status = EmployeeStatus.ACTIVE;
+        this.updatedAt = now;
+    }
+
+    /**
+     * Consulta pura: os campos enviados em {@code update} que diferem do valor atual (R003-10 CA-02 a CA-04).
+     * O nome é comparado depois do {@code strip} (o que seria gravado); o e-mail, pelo valor normalizado.
+     */
+    public Set<EmployeeField> changedFields(EmployeeUpdate update) {
+        required(update, "update");
+        Set<EmployeeField> changed = EnumSet.noneOf(EmployeeField.class);
+        if (update.name() != null && !update.name().strip().equals(name)) {
+            changed.add(EmployeeField.NAME);
+        }
+        if (update.email() != null && !update.email().equals(email)) {
+            changed.add(EmployeeField.EMAIL);
+        }
+        if (update.department() != null && !update.department().equals(department)) {
+            changed.add(EmployeeField.DEPARTMENT);
+        }
+        if (update.role() != null && update.role() != role) {
+            changed.add(EmployeeField.ROLE);
+        }
+        return Collections.unmodifiableSet(changed);
+    }
+
+    /** Defesa: os métodos de alteração exigem o instante e só valem para funcionário ativo. */
+    private void requireActiveAt(Instant now) {
+        required(now, "updatedAt");
+        if (status == EmployeeStatus.INACTIVE) {
+            throw new EmployeeAlreadyInactiveException();
+        }
     }
 
     private static String validName(String name) {

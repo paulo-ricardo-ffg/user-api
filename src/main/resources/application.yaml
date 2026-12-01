@@ -16,6 +16,9 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+    parser:
+      # Chave repetida no JSON é recusada (400), sem ambiguidade sobre qual valor vale (R005-07).
+      strict-duplicate-detection: true
 server:
   error:
     # Página de erro de reserva (/error) sem detalhes internos, explicitamente (design, correção 7).
@@ -23,6 +26,41 @@ server:
     include-message: never
     include-binding-errors: never
     include-exception: false
+management:
+  endpoints:
+    access:
+      # Nenhum endpoint existe, a menos que seja liberado abaixo (defesa em profundidade além da exposição; spec 006).
+      default: none
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      access: read-only
+      # Detalhes e componentes só para o usuário técnico (papel ACTUATOR); o público vê só o status (R006-02).
+      show-details: when-authorized
+      show-components: when-authorized
+      roles: ACTUATOR
+    info:
+      access: read-only
+    metrics:
+      access: read-only
+  info:
+    env:
+      enabled: false
 app:
   employee:
     email-domain: ${APP_EMPLOYEE_EMAIL_DOMAIN:itau-unibanco.com.br}
+  security:
+    jwt:
+      # Chave privada RSA (PKCS#8, base64). Sem valor padrão: a aplicação não sobe sem ela (R002-08).
+      private-key: ${APP_SECURITY_JWT_PRIVATE_KEY}
+      issuer: ${APP_SECURITY_JWT_ISSUER:user-api}
+    admin:
+      # Só é exigida enquanto não existir conta ADMIN (R002-21).
+      initial-password: ${APP_SECURITY_ADMIN_INITIAL_PASSWORD:}
+    actuator:
+      # Credencial técnica do Actuator (spec 006). Sem valor padrão: ausentes, só o status do health fica público
+      # (Dúvida 4 = A). Definidas, valem as duas juntas, com senha de 12 caracteres a 72 bytes (R006-05).
+      username: ${APP_SECURITY_ACTUATOR_USERNAME:}
+      password: ${APP_SECURITY_ACTUATOR_PASSWORD:}

@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyIterable;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -15,6 +18,7 @@ import com.user.userapi.application.employee.EmployeeIdAlreadyExistsException;
 import com.user.userapi.application.employee.EmployeeSearchCriteria;
 import com.user.userapi.application.employee.PageQuery;
 import com.user.userapi.application.employee.PageResult;
+import com.user.userapi.domain.authorization.ListingScope;
 import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
@@ -25,6 +29,10 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Root;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,6 +59,8 @@ class EmployeePersistenceAdapterTest {
     private static final String DOMAIN = "itau-unibanco.com.br";
     private static final Instant CREATED = Instant.parse("2026-11-01T10:00:00Z");
     private static final Instant UPDATED = Instant.parse("2026-11-28T12:00:00Z");
+    /** Alcance do ADMIN (todos os cargos, qualquer departamento): mantém o comportamento testado na spec 001. */
+    private static final ListingScope ADMIN_SCOPE = new ListingScope(null, Set.of(Role.values()), null);
 
     @Mock
     private EmployeeJpaRepository repository;
@@ -212,7 +222,7 @@ class EmployeePersistenceAdapterTest {
             .thenAnswer(invocation -> new PageImpl<>(rows, invocation.getArgument(1), 45));
 
         PageResult<Employee> result = adapter.search(
-            new EmployeeSearchCriteria("silva", null, "Tecnologia", Role.COORD, null), new PageQuery(1, 20));
+            new EmployeeSearchCriteria("silva", null, "Tecnologia", Role.COORD, null), ADMIN_SCOPE, new PageQuery(1, 20));
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
         verify(repository).findAll(any(Specification.class), pageable.capture());
@@ -236,7 +246,7 @@ class EmployeePersistenceAdapterTest {
             .thenAnswer(invocation -> new PageImpl<>(List.of(), invocation.getArgument(1), 0));
 
         PageResult<Employee> result = adapter.search(
-            new EmployeeSearchCriteria("ninguem", null, null, null, null), new PageQuery(0, 20));
+            new EmployeeSearchCriteria("ninguem", null, null, null, null), ADMIN_SCOPE, new PageQuery(0, 20));
 
         assertThat(result.items()).isEmpty();
         assertThat(result.totalElements()).isZero();
@@ -275,5 +285,66 @@ class EmployeePersistenceAdapterTest {
         assertThat(found.get().status()).isEqualTo(EmployeeStatus.INACTIVE);
         assertThat(found.get().version()).isEqualTo(2L);
         assertThat(adapter.findById(EmployeeId.of("987654321"))).isEmpty();
+    }
+
+    // ---- Spec 003: alcance na consulta (R003-04) e e-mail duplicado no update (R003-03 CA-05) ----
+
+    /** Alcance do COORD de Tecnologia: ele mesmo ou TEAM_MEMBER de Tecnologia. */
+    private static final ListingScope COORD_SCOPE = new ListingScope(EmployeeId.of("200000001"),
+        Set.of(Role.TEAM_MEMBER), new Department("Tecnologia"));
+
+    /**
+     * Aplica a especificação a um {@code Root} e a um {@code CriteriaBuilder} falsos e confere que o predicado do
+     * alcance foi montado: {@code id = self} e {@code role IN roles AND department = d}.
+     */
+    @SuppressWarnings("unchecked")
+    private static void assertAppliesCoordScope(Specification<EmployeeJpaEntity> specification) {
+        Root<EmployeeJpaEntity> root = mock(Root.class, RETURNS_DEEP_STUBS);
+        CriteriaQuery<?> query = mock(CriteriaQuery.class);
+        CriteriaBuilder cb = mock(CriteriaBuilder.class, RETURNS_DEEP_STUBS);
+
+        specification.toPredicate(root, query, cb);
+
+        verify(cb).equal(root.get("id"), "200000001");
+        verify(root.get("role")).in(Set.of(Role.TEAM_MEMBER));
+        verify(cb).equal(root.get("department"), "Tecnologia");
+        verify(cb).equal(root.get("status"), EmployeeStatus.ACTIVE);
+    }
+
+    // R003-04 CA-06 a CA-08: a página e a contagem do atalho de página enorme recebem a especificação com o alcance
+    @Test
+    @SuppressWarnings("unchecked")
+    void pageAndShortcutCountUseSameScopedSpecification() {
+        EmployeeSearchCriteria active = new EmployeeSearchCriteria(null, null, null, null, null);
+        when(repository.findAll(any(Specification.class), any(Pageable.class)))
+            .thenAnswer(invocation -> new PageImpl<>(List.of(), invocation.getArgument(1), 5));
+        when(repository.count(any(Specification.class))).thenReturn(5L);
+
+        PageResult<Employee> page = adapter.search(active, COORD_SCOPE, new PageQuery(0, 2));
+        PageResult<Employee> huge = adapter.search(active, COORD_SCOPE, new PageQuery(21474837, 100));
+
+        ArgumentCaptor<Specification<EmployeeJpaEntity>> pageSpecification = ArgumentCaptor.forClass(Specification.class);
+        ArgumentCaptor<Specification<EmployeeJpaEntity>> countSpecification =
+            ArgumentCaptor.forClass(Specification.class);
+        verify(repository).findAll(pageSpecification.capture(), any(Pageable.class));
+        verify(repository).count(countSpecification.capture());
+        assertAppliesCoordScope(pageSpecification.getValue());
+        assertAppliesCoordScope(countSpecification.getValue());
+        assertThat(page.totalElements()).isEqualTo(5);
+        assertThat(huge.items()).isEmpty();
+        assertThat(huge.totalElements()).isEqualTo(5);
+    }
+
+    // R003-03 CA-05: e-mail tomado por outro registro entre a verificação e a gravação do update -> 409
+    @Test
+    void updateTranslatesEmailUniqueViolation() {
+        Employee employee = persistedEmployee("123456789", "Ana Souza", EmployeeStatus.ACTIVE, 3L);
+        when(repository.saveAndFlush(any())).thenThrow(violationOf("uk_employees_email"));
+
+        assertThatThrownBy(() -> adapter.update(employee)).isExactlyInstanceOf(EmailAlreadyInUseException.class);
+
+        DataIntegrityViolationException other = violationOf("fk_employees_department");
+        doThrow(other).when(repository).saveAndFlush(any());
+        assertThatThrownBy(() -> adapter.update(employee)).isSameAs(other);
     }
 }

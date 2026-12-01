@@ -10,6 +10,7 @@ HELP.md
 .env.*
 !.env.example
 *.pem
+*.der
 *.key
 *.p12
 *.jks
@@ -53,3 +54,6 @@ build/
 ### Sistema operacional ###
 Thumbs.db
 .DS_Store
+
+### Cópias de trabalho dos agentes (Claude Code) ###
+.claude/worktrees/

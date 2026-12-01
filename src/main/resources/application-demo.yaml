@@ -1,0 +1,34 @@
+# Perfil demo (seção 7.4, spec 004): SOMENTE para demonstração. Nunca ative este perfil em produção.
+# Ativação explícita: --spring.profiles.active=demo, ou docker-compose.demo.yml no Compose.
+# A carga só acontece em banco sem nenhuma conta e sem nenhum funcionário; em qualquer outro caso é ignorada com WARN.
+app:
+  demo:
+    # Credenciais PÚBLICAS e fictícias de demonstração (R002-18: 12 a 64 caracteres). Também estão no README.
+    employee-password: Demo-Pessoas-2026!
+    admin-password: Demo-Admin-2026!
+    # Funcionais geradas pelo sistema na carga e mostradas no log (Dúvida 6). Nomes fictícios.
+    people:
+      - name: Tiago Moreira
+        email-local-part: tiago.moreira
+        department: Tecnologia
+        role: TEAM_MEMBER
+      - name: Carla Teixeira
+        email-local-part: carla.teixeira
+        department: Tecnologia
+        role: COORD
+      - name: Marcos Tavares
+        email-local-part: marcos.tavares
+        department: Tecnologia
+        role: MANAGER
+      - name: Tânia Azevedo
+        email-local-part: tania.azevedo
+        department: Arquitetura
+        role: TEAM_MEMBER
+      - name: Caio Almeida
+        email-local-part: caio.almeida
+        department: Arquitetura
+        role: COORD
+      - name: Mariana Assis
+        email-local-part: mariana.assis
+        department: Arquitetura
+        role: MANAGER
