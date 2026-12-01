@@ -21,6 +21,15 @@ class MigrationFilesTest {
     private static final String V2 = "/db/migration/V2__create_accounts_and_sessions.sql";
     private static final String V3 = "/db/migration/V3__fix_accounts_employee_link_check.sql";
     private static final String V4 = "/db/migration/V4__add_password_reset_revocation_reason.sql";
+    private static final String V5 = "/db/migration/V5__create_audit_records.sql";
+
+    /**
+     * SHA-256 da V4 no commit 02d4575, com quebras de linha normalizadas para LF. Obtido com
+     * {@code git show 02d4575:src/main/resources/db/migration/V4__add_password_reset_revocation_reason.sql
+     * | tr -d '\r' | sha256sum}.
+     */
+    private static final String V4_SHA256_AT_02D4575 =
+        "3dbe7104b3e6c46f1a3d7debd901f3d9226bc550160873ba55130ba266748f6e";
 
     /**
      * SHA-256 da V3 no commit 865e3c0, com quebras de linha normalizadas para LF. Obtido com
@@ -109,6 +118,27 @@ class MigrationFilesTest {
         assertThat(INSERT.matcher(lower).find()).isFalse();
         assertThat(Pattern.compile("\\b(update|delete)\\b").matcher(lower).find()).isFalse();
     }
+
+    // Spec 004 (R004-05 CA-01): a V4, já commitada, não é editada; a auditoria entra na V5
+    @Test
+    void v4IsUnchangedSince02d4575() throws IOException, NoSuchAlgorithmException {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(read(V4).getBytes(StandardCharsets.UTF_8));
+
+        assertThat(HexFormat.of().formatHex(digest)).isEqualTo(V4_SHA256_AT_02D4575);
+    }
+
+    // Spec 004 (R004-05 CA-01, R004-10 CA-01): a V5 só cria as tabelas de auditoria; não insere nem altera dados
+    @Test
+    void v5HasNoInsert() throws IOException {
+        String withoutComments = withoutComments(read(V5));
+        String lower = withoutComments.toLowerCase(Locale.ROOT);
+
+        assertThat(withoutComments).contains("CREATE TABLE audit_records", "CREATE TABLE audit_record_changes",
+            "ck_audit_record_changes_password_without_values");
+        assertThat(INSERT.matcher(lower).find()).isFalse();
+        assertThat(Pattern.compile("\\b(update|delete)\\b").matcher(lower).find()).isFalse();
+    }
+
     private static String withoutComments(String sql) {
         return LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(sql).replaceAll(" ")).replaceAll(" ");
     }

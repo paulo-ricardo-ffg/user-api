@@ -5,14 +5,24 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaAccess;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
+import com.user.userapi.adapter.out.persistence.AuditRecordJpaRepository;
+import com.user.userapi.adapter.out.persistence.AuditTrailPersistenceAdapter;
 import com.user.userapi.application.account.AuthenticatedUser;
+import com.user.userapi.application.audit.port.out.AuditTrail;
+import com.user.userapi.domain.audit.AuditRecord;
 import com.user.userapi.domain.authorization.Actor;
 import com.user.userapi.domain.authorization.EmployeeAccessPolicy;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Regras da arquitetura hexagonal (constituição, seção 3; design 001, "Estratégia de testes").
@@ -132,6 +142,32 @@ class ArchitectureTest {
         .that().resideOutsideOfPackages(APPLICATION, DOMAIN_AUTHORIZATION)
         .should().dependOnClassesThat().belongToAnyOf(EmployeeAccessPolicy.class)
         .because("adapters and infrastructure only pass the actor to use cases (spec 003, design)");
+
+    // R004-05 CA-02: a porta da auditoria só grava; nenhum método de leitura, alteração ou exclusão
+    @ArchTest
+    static final ArchRule auditTrailOnlyAppends = classes()
+        .that().belongToAnyOf(AuditTrail.class)
+        .should(new ArchCondition<JavaClass>("declare only the method append(AuditRecord)") {
+            @Override
+            public void check(JavaClass item, ConditionEvents events) {
+                Set<String> methods = item.getMethods().stream()
+                    .map(method -> method.getName() + method.getRawParameterTypes().stream()
+                        .map(JavaClass::getName).toList())
+                    .collect(Collectors.toSet());
+                Set<String> expected = Set.of("append" + List.of(AuditRecord.class.getName()));
+                boolean onlyAppend = methods.equals(expected) && item.isInterface();
+                events.add(new SimpleConditionEvent(item, onlyAppend,
+                    item.getName() + " declara " + methods + "; esperado só " + expected));
+            }
+        })
+        .because("the application only inserts audit records (spec 004, R004-05 CA-02)");
+
+    // R004-05 CA-02: só o adaptador de persistência da auditoria usa o repositório JPA da auditoria
+    @ArchTest
+    static final ArchRule auditJpaRepositoryUsedOnlyByAuditAdapter = noClasses()
+        .that().doNotBelongToAnyOf(AuditTrailPersistenceAdapter.class, AuditRecordJpaRepository.class)
+        .should().dependOnClassesThat().belongToAnyOf(AuditRecordJpaRepository.class)
+        .because("audit records are only appended through the AuditTrail port (spec 004)");
 
     // Design 002: os componentes de segurança da web não dependem de adaptadores de saída.
     @ArchTest

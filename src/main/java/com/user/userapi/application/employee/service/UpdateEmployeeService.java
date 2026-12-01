@@ -1,6 +1,7 @@
 package com.user.userapi.application.employee.service;
 
 import com.user.userapi.application.account.AuthenticatedUser;
+import com.user.userapi.application.audit.port.out.AuditTrail;
 import com.user.userapi.application.employee.AccessDecisions;
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
 import com.user.userapi.application.employee.EmployeeNotFoundException;
@@ -9,6 +10,8 @@ import com.user.userapi.application.employee.port.in.UpdateEmployeeUseCase;
 import com.user.userapi.application.employee.port.out.DepartmentRepository;
 import com.user.userapi.application.employee.port.out.EmployeeRepository;
 import com.user.userapi.application.shared.port.out.TransactionRunner;
+import com.user.userapi.domain.audit.AuditRecord;
+import com.user.userapi.domain.audit.EmployeeSnapshot;
 import com.user.userapi.domain.authorization.EmployeeAccessPolicy;
 import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.Email;
@@ -29,21 +32,25 @@ import java.util.Set;
  * muda é proibido) → departamento novo existe (400, defesa) → e-mail novo livre (409) → grava só os campos que mudam.
  * Sem mudança, devolve o registro sem gravar (data e versão intactas; Dúvida 4). Um campo proibido rejeita a
  * requisição inteira, porque nada é aplicado antes da política (R003-10 CA-01). Mudança de cargo ou departamento não
- * revoga sessões: a próxima requisição já relê os valores do banco (Dúvida 5, R003-15).
+ * revoga sessões: a próxima requisição já relê os valores do banco (Dúvida 5, R003-15). Com mudança, o registro de
+ * auditoria (só os campos alterados, com anterior e novo) é o último passo da transação (R004-02 CA-02, R004-03).
  */
 public class UpdateEmployeeService implements UpdateEmployeeUseCase {
 
     private final EmployeeRepository employeeRepository;
     private final DepartmentRepository departmentRepository;
     private final TransactionRunner transactionRunner;
+    private final AuditTrail auditTrail;
     private final Clock clock;
     private final String emailDomain;
 
     public UpdateEmployeeService(EmployeeRepository employeeRepository, DepartmentRepository departmentRepository,
-                                 TransactionRunner transactionRunner, Clock clock, String emailDomain) {
+                                 TransactionRunner transactionRunner, AuditTrail auditTrail, Clock clock,
+                                 String emailDomain) {
         this.employeeRepository = Objects.requireNonNull(employeeRepository, "employeeRepository");
         this.departmentRepository = Objects.requireNonNull(departmentRepository, "departmentRepository");
         this.transactionRunner = Objects.requireNonNull(transactionRunner, "transactionRunner");
+        this.auditTrail = Objects.requireNonNull(auditTrail, "auditTrail");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.emailDomain = Objects.requireNonNull(emailDomain, "emailDomain");
     }
@@ -74,9 +81,12 @@ public class UpdateEmployeeService implements UpdateEmployeeUseCase {
                 throw new EmailAlreadyInUseException();
             }
             if (changed.isEmpty()) {
+                // Sem mudança efetiva: nada é gravado, nem auditoria (R004-06 CA-03).
                 return employee;
             }
 
+            // Foto "antes" depois da política e das verificações, antes dos métodos com intenção.
+            EmployeeSnapshot before = EmployeeSnapshot.of(employee);
             Instant now = Instant.now(clock);
             if (changed.contains(EmployeeField.NAME)) {
                 employee.rename(update.name(), now);
@@ -90,7 +100,11 @@ public class UpdateEmployeeService implements UpdateEmployeeUseCase {
             if (changed.contains(EmployeeField.ROLE)) {
                 employee.changeRole(update.role(), now);
             }
-            return employeeRepository.update(employee);
+            Employee saved = employeeRepository.update(employee);
+            // Último passo da transação: a auditoria entra no mesmo commit (R004-03).
+            auditTrail.append(AuditRecord.employeeUpdated(actor.auditActor(), before, EmployeeSnapshot.of(saved),
+                now));
+            return saved;
         });
     }
 

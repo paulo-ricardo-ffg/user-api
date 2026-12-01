@@ -26,6 +26,7 @@ import com.user.userapi.application.account.port.out.AccountRepository;
 import com.user.userapi.application.account.port.out.PasswordHasher;
 import com.user.userapi.application.account.port.out.SessionRepository;
 import com.user.userapi.application.account.port.out.TemporaryPasswordGenerator;
+import com.user.userapi.application.audit.port.out.AuditTrail;
 import com.user.userapi.application.employee.EmployeeAccountMissingException;
 import com.user.userapi.application.employee.EmployeeNotFoundException;
 import com.user.userapi.application.employee.EmployeeOperationForbiddenException;
@@ -35,9 +36,14 @@ import com.user.userapi.domain.account.Account;
 import com.user.userapi.domain.account.AccountType;
 import com.user.userapi.domain.account.PasswordHash;
 import com.user.userapi.domain.account.RevocationReason;
+import com.user.userapi.domain.audit.AuditAction;
+import com.user.userapi.domain.audit.AuditActor;
+import com.user.userapi.domain.audit.AuditRecord;
+import com.user.userapi.domain.audit.FieldChange;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
 import com.user.userapi.domain.employee.Role;
+import com.user.userapi.support.RecordingAuditTrail;
 import com.user.userapi.support.RecordingTransactionRunner;
 import java.time.Clock;
 import java.time.Instant;
@@ -78,6 +84,10 @@ class ResetEmployeePasswordServiceTest {
     @Mock
     private PasswordHasher passwordHasher;
 
+    /** Spec 004: dublê sem efeito nos testes anteriores (não altera a lista de eventos da transação). */
+    @Mock
+    private AuditTrail auditTrail;
+
     private RecordingTransactionRunner transactionRunner;
 
     private ResetEmployeePasswordService service;
@@ -86,7 +96,8 @@ class ResetEmployeePasswordServiceTest {
     void setUp() {
         transactionRunner = new RecordingTransactionRunner();
         service = new ResetEmployeePasswordService(employeeRepository, accountRepository, sessionRepository,
-            temporaryPasswordGenerator, passwordHasher, transactionRunner, Clock.fixed(NOW, ZoneOffset.UTC));
+            temporaryPasswordGenerator, passwordHasher, transactionRunner, auditTrail,
+            Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(temporaryPasswordGenerator.generate()).thenReturn(TEMPORARY);
         lenient().when(passwordHasher.hash(TEMPORARY.value())).thenReturn(TEMPORARY_HASH);
     }
@@ -253,5 +264,74 @@ class ResetEmployeePasswordServiceTest {
         order.verify(passwordHasher).hash(TEMPORARY.value());
         order.verify(accountRepository).update(any());
         order.verify(sessionRepository).revokeAllActiveByAccount(target.id(), RevocationReason.PASSWORD_RESET, NOW);
+    }
+
+    // ---- Spec 004: auditoria (R004-01 a R004-03, R004-06) ----
+
+    private RecordingAuditTrail recordingAudit;
+
+    /** Serviço com o dublê que anota {@code audit@tx} na transação falsa. */
+    private ResetEmployeePasswordService auditedService() {
+        recordingAudit = new RecordingAuditTrail(transactionRunner);
+        return new ResetEmployeePasswordService(employeeRepository, accountRepository, sessionRepository,
+            temporaryPasswordGenerator, passwordHasher, transactionRunner, recordingAudit,
+            Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    // R004-02 CA-05, R004-03, R004-04: só a indicação PASSWORD, depois da revogação, sem senha nem hash
+    @Test
+    void auditsPasswordResetAfterRevocation() {
+        ResetEmployeePasswordService audited = auditedService();
+        Employee target = stored(active("100000002", Role.TEAM_MEMBER, TECNOLOGIA));
+        storedAccount(target.id(), OLD_HASH, 0, null);
+        recordWrites();
+
+        audited.resetPassword(COORD_T, "100000002");
+
+        assertThat(transactionRunner.events())
+            .containsExactly("begin", "account.update@tx", "sessions.revokeAll@tx", "audit@tx", "commit");
+        AuditRecord record = recordingAudit.single();
+        assertThat(record.action()).isEqualTo(AuditAction.EMPLOYEE_PASSWORD_RESET);
+        assertThat(record.actor()).isEqualTo(new AuditActor(EmployeeId.of("200000001"), AccountType.EMPLOYEE));
+        assertThat(record.target()).isEqualTo(target.id());
+        assertThat(record.occurredAt()).isEqualTo(NOW);
+        assertThat(record.changes()).containsExactly(FieldChange.passwordReset());
+        assertThat(record.changes().get(0).oldValue()).isNull();
+        assertThat(record.changes().get(0).newValue()).isNull();
+        assertThat(record.toString())
+            .doesNotContain(TEMPORARY.value(), TEMPORARY_HASH.value(), OLD_HASH.value());
+    }
+
+    // R004-02 CA-06: o ADMIN é registrado com a própria funcional e o tipo ADMIN
+    @Test
+    void adminActorIsRecordedAsAdmin() {
+        ResetEmployeePasswordService audited = auditedService();
+        Employee target = stored(active("300000002", Role.MANAGER, ARQUITETURA));
+        storedAccount(target.id(), OLD_HASH, 0, null);
+        recordWrites();
+
+        audited.resetPassword(admin(), "300000002");
+
+        assertThat(recordingAudit.single().actor()).isEqualTo(new AuditActor(ADMIN_ID, AccountType.ADMIN));
+    }
+
+    // R004-06 CA-01: 403, 404 e funcionário sem conta não geram registro
+    @Test
+    void deniedWritesNoAudit() {
+        ResetEmployeePasswordService audited = auditedService();
+        stored(active("300000002", Role.MANAGER, ARQUITETURA));
+        stored(active("100000003", Role.TEAM_MEMBER, ARQUITETURA));
+        Employee noAccount = stored(active("100000002", Role.TEAM_MEMBER, TECNOLOGIA));
+        when(accountRepository.findByIdForUpdate(noAccount.id())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> audited.resetPassword(MGR_T, "300000002"))
+            .isExactlyInstanceOf(EmployeeOperationForbiddenException.class);
+        assertThatThrownBy(() -> audited.resetPassword(COORD_T, "100000003"))
+            .isExactlyInstanceOf(EmployeeNotFoundException.class);
+        assertThatThrownBy(() -> audited.resetPassword(admin(), "100000002"))
+            .isExactlyInstanceOf(EmployeeAccountMissingException.class);
+
+        assertThat(recordingAudit.records()).isEmpty();
+        assertNothingWritten();
     }
 }

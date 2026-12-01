@@ -6,6 +6,7 @@ import com.user.userapi.application.account.port.out.AccountRepository;
 import com.user.userapi.application.account.port.out.PasswordHasher;
 import com.user.userapi.application.account.port.out.SessionRepository;
 import com.user.userapi.application.account.port.out.TemporaryPasswordGenerator;
+import com.user.userapi.application.audit.port.out.AuditTrail;
 import com.user.userapi.application.employee.AccessDecisions;
 import com.user.userapi.application.employee.EmployeeAccountMissingException;
 import com.user.userapi.application.employee.EmployeeNotFoundException;
@@ -16,6 +17,7 @@ import com.user.userapi.application.shared.port.out.TransactionRunner;
 import com.user.userapi.domain.account.Account;
 import com.user.userapi.domain.account.PasswordHash;
 import com.user.userapi.domain.account.RevocationReason;
+import com.user.userapi.domain.audit.AuditRecord;
 import com.user.userapi.domain.authorization.EmployeeAccessPolicy;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
@@ -30,7 +32,8 @@ import java.util.Objects;
  * mesmo) → conta travada ({@code FOR UPDATE}; ausente → {@link EmployeeAccountMissingException}, nada gravado) →
  * senha temporária e hash, só depois da autorização → troca obrigatória, contagem e bloqueio zerados (Dúvida 6) →
  * revoga todas as sessões do alvo com {@code PASSWORD_RESET}. O alvo nunca é o ator, então as sessões de quem
- * executa continuam válidas (R003-13 CA-07).
+ * executa continuam válidas (R003-13 CA-07). O registro de auditoria é o último passo da transação (R004-01,
+ * R004-03).
  */
 public class ResetEmployeePasswordService implements ResetEmployeePasswordUseCase {
 
@@ -40,13 +43,14 @@ public class ResetEmployeePasswordService implements ResetEmployeePasswordUseCas
     private final TemporaryPasswordGenerator temporaryPasswordGenerator;
     private final PasswordHasher passwordHasher;
     private final TransactionRunner transactionRunner;
+    private final AuditTrail auditTrail;
     private final Clock clock;
 
     public ResetEmployeePasswordService(EmployeeRepository employeeRepository, AccountRepository accountRepository,
                                         SessionRepository sessionRepository,
                                         TemporaryPasswordGenerator temporaryPasswordGenerator,
                                         PasswordHasher passwordHasher, TransactionRunner transactionRunner,
-                                        Clock clock) {
+                                        AuditTrail auditTrail, Clock clock) {
         this.employeeRepository = Objects.requireNonNull(employeeRepository, "employeeRepository");
         this.accountRepository = Objects.requireNonNull(accountRepository, "accountRepository");
         this.sessionRepository = Objects.requireNonNull(sessionRepository, "sessionRepository");
@@ -54,6 +58,7 @@ public class ResetEmployeePasswordService implements ResetEmployeePasswordUseCas
             Objects.requireNonNull(temporaryPasswordGenerator, "temporaryPasswordGenerator");
         this.passwordHasher = Objects.requireNonNull(passwordHasher, "passwordHasher");
         this.transactionRunner = Objects.requireNonNull(transactionRunner, "transactionRunner");
+        this.auditTrail = Objects.requireNonNull(auditTrail, "auditTrail");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -80,6 +85,8 @@ public class ResetEmployeePasswordService implements ResetEmployeePasswordUseCas
             account.resetPassword(temporaryHash, now);
             accountRepository.update(account);
             sessionRepository.revokeAllActiveByAccount(employeeId, RevocationReason.PASSWORD_RESET, now);
+            // Último passo da transação; só a indicação da redefinição, sem valor (R004-02 CA-05, R004-04).
+            auditTrail.append(AuditRecord.employeePasswordReset(actor.auditActor(), employeeId, now));
             return new EmployeeWithTemporaryPassword(employee, temporaryPassword);
         });
     }

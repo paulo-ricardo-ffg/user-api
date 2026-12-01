@@ -20,6 +20,7 @@ import com.user.userapi.application.account.TemporaryPassword;
 import com.user.userapi.application.account.port.out.AccountRepository;
 import com.user.userapi.application.account.port.out.PasswordHasher;
 import com.user.userapi.application.account.port.out.TemporaryPasswordGenerator;
+import com.user.userapi.application.audit.port.out.AuditTrail;
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
 import com.user.userapi.application.employee.EmployeeIdAlreadyExistsException;
 import com.user.userapi.application.employee.EmployeeIdGenerationException;
@@ -32,12 +33,18 @@ import com.user.userapi.application.employee.port.out.EmployeeRepository;
 import com.user.userapi.domain.account.Account;
 import com.user.userapi.domain.account.AccountType;
 import com.user.userapi.domain.account.PasswordHash;
+import com.user.userapi.domain.audit.AuditAction;
+import com.user.userapi.domain.audit.AuditActor;
+import com.user.userapi.domain.audit.AuditRecord;
+import com.user.userapi.domain.audit.AuditedField;
+import com.user.userapi.domain.audit.FieldChange;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
 import com.user.userapi.domain.employee.EmployeeStatus;
 import com.user.userapi.domain.employee.InvalidEmployeeDataException;
 import com.user.userapi.domain.employee.Role;
+import com.user.userapi.support.RecordingAuditTrail;
 import com.user.userapi.support.RecordingTransactionRunner;
 import com.user.userapi.support.TestActors;
 import java.time.Clock;
@@ -83,6 +90,10 @@ class RegisterEmployeeServiceTest {
     @Mock
     private PasswordHasher passwordHasher;
 
+    /** Spec 004: dublê sem efeito nos testes anteriores (não altera a lista de eventos da transação). */
+    @Mock
+    private AuditTrail auditTrail;
+
     private RecordingTransactionRunner transactionRunner;
 
     private RegisterEmployeeService service;
@@ -91,7 +102,7 @@ class RegisterEmployeeServiceTest {
     void setUp() {
         transactionRunner = new RecordingTransactionRunner();
         service = new RegisterEmployeeService(employeeRepository, accountRepository, departmentRepository, idGenerator,
-            temporaryPasswordGenerator, passwordHasher, transactionRunner, clock, DOMAIN);
+            temporaryPasswordGenerator, passwordHasher, transactionRunner, auditTrail, clock, DOMAIN);
         // A senha temporária é sorteada e convertida em hash só quando o cadastro chega a gravar.
         lenient().when(temporaryPasswordGenerator.generate()).thenReturn(TEMPORARY);
         lenient().when(passwordHasher.hash(TEMPORARY.value())).thenReturn(TEMPORARY_HASH);
@@ -264,7 +275,7 @@ class RegisterEmployeeServiceTest {
     void acceptsEmailFromConfiguredDomain() {
         RegisterEmployeeService otherDomainService =
             new RegisterEmployeeService(employeeRepository, accountRepository, departmentRepository, idGenerator,
-                temporaryPasswordGenerator, passwordHasher, transactionRunner, clock, "example.com");
+                temporaryPasswordGenerator, passwordHasher, transactionRunner, auditTrail, clock, "example.com");
         when(departmentRepository.existsByName("Tecnologia")).thenReturn(true);
         when(employeeRepository.existsByEmail(any())).thenReturn(false);
         when(idGenerator.next()).thenReturn(ID_1);
@@ -530,5 +541,90 @@ class RegisterEmployeeServiceTest {
         order.verify(passwordHasher).hash(TEMPORARY.value());
         order.verify(idGenerator).next();
         assertThat(transactionRunner.events()).containsExactly("begin", "commit");
+    }
+
+    // ---- Spec 004: auditoria (R004-01 a R004-03, R004-06) ----
+
+    private RecordingAuditTrail recordingAudit;
+
+    /** Serviço com o dublê que anota {@code audit@tx} na transação falsa. */
+    private RegisterEmployeeService auditedService() {
+        recordingAudit = new RecordingAuditTrail(transactionRunner);
+        return new RegisterEmployeeService(employeeRepository, accountRepository, departmentRepository, idGenerator,
+            temporaryPasswordGenerator, passwordHasher, transactionRunner, recordingAudit, clock, DOMAIN);
+    }
+
+    // R004-01 CA-01, CA-02, R004-02 CA-03, R004-03: um registro, dentro da transação, depois das duas inserções
+    @Test
+    void auditsCreationInsideTransactionAfterInserts() {
+        RegisterEmployeeService audited = auditedService();
+        departmentAndEmailAreFree();
+        when(idGenerator.next()).thenReturn(ID_1);
+        recordWrites();
+        AuthenticatedUser coord = TestActors.employee("200000001", Role.COORD, TestActors.TECNOLOGIA);
+
+        EmployeeWithTemporaryPassword result = audited.register(coord, validCommand());
+
+        assertThat(transactionRunner.events())
+            .containsExactly("begin", "employee.saveNew@tx", "account.insert@tx", "audit@tx", "commit");
+        AuditRecord record = recordingAudit.single();
+        assertThat(record.action()).isEqualTo(AuditAction.EMPLOYEE_CREATED);
+        assertThat(record.actor()).isEqualTo(new AuditActor(EmployeeId.of("200000001"), AccountType.EMPLOYEE));
+        assertThat(record.target()).isEqualTo(result.employee().id()).isEqualTo(ID_1);
+        assertThat(record.occurredAt()).isEqualTo(NOW);
+        assertThat(record.changes()).containsExactly(
+            FieldChange.initial(AuditedField.NAME, "Ana Souza"),
+            FieldChange.initial(AuditedField.EMAIL, "ana.souza@itau-unibanco.com.br"),
+            FieldChange.initial(AuditedField.DEPARTMENT, "Tecnologia"),
+            FieldChange.initial(AuditedField.ROLE, "TEAM_MEMBER"),
+            FieldChange.initial(AuditedField.STATUS, "ACTIVE"));
+        // Sem senha temporária nem hash no registro (R004-04).
+        assertThat(record.changes()).extracting(FieldChange::newValue)
+            .doesNotContain(TEMPORARY.value(), TEMPORARY_HASH.value());
+    }
+
+    // R004-06 CA-01, R004-03 CA-03: 403, 409 na pré-checagem e 409 na gravação não geram registro
+    @Test
+    void forbiddenOrConflictWritesNoAudit() {
+        RegisterEmployeeService audited = auditedService();
+        when(departmentRepository.existsByName(any())).thenReturn(true);
+        AuthenticatedUser coord = TestActors.employee("200000001", Role.COORD, TestActors.TECNOLOGIA);
+
+        assertThatThrownBy(() -> audited.register(coord, command("Tecnologia", Role.COORD)))
+            .isInstanceOf(EmployeeOperationForbiddenException.class);
+
+        when(employeeRepository.existsByEmail(any())).thenReturn(true);
+        assertThatThrownBy(() -> audited.register(ADMIN, validCommand()))
+            .isInstanceOf(EmailAlreadyInUseException.class);
+
+        when(employeeRepository.existsByEmail(any())).thenReturn(false);
+        when(idGenerator.next()).thenReturn(ID_1);
+        when(employeeRepository.saveNew(any())).thenThrow(new EmailAlreadyInUseException());
+        assertThatThrownBy(() -> audited.register(ADMIN, validCommand()))
+            .isInstanceOf(EmailAlreadyInUseException.class);
+
+        assertThat(recordingAudit.records()).isEmpty();
+        assertThat(transactionRunner.events()).doesNotContain("audit@tx", "audit@no-tx");
+    }
+
+    // R004-03: a tentativa desfeita por colisão de funcional não chega à auditoria; só a tentativa gravada registra
+    @Test
+    void idCollisionAttemptWritesNoAudit() {
+        RegisterEmployeeService audited = auditedService();
+        departmentAndEmailAreFree();
+        when(idGenerator.next()).thenReturn(ID_1, ID_2);
+        recordEmployeeSave();
+        doThrow(new AccountIdAlreadyExistsException()).doAnswer(invocation -> {
+            transactionRunner.record("account.insert");
+            return null;
+        }).when(accountRepository).insert(any());
+
+        audited.register(ADMIN, validCommand());
+
+        assertThat(transactionRunner.events()).containsExactly(
+            "begin", "employee.saveNew@tx", "rollback",
+            "begin", "employee.saveNew@tx", "account.insert@tx", "audit@tx", "commit");
+        assertThat(recordingAudit.single().target()).isEqualTo(ID_2);
+        assertThat(recordingAudit.single().actor()).isEqualTo(new AuditActor(TestActors.ADMIN_ID, AccountType.ADMIN));
     }
 }

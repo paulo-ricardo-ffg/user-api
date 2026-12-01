@@ -5,6 +5,7 @@ import com.user.userapi.application.account.TemporaryPassword;
 import com.user.userapi.application.account.port.out.AccountRepository;
 import com.user.userapi.application.account.port.out.PasswordHasher;
 import com.user.userapi.application.account.port.out.TemporaryPasswordGenerator;
+import com.user.userapi.application.audit.port.out.AuditTrail;
 import com.user.userapi.application.employee.AccessDecisions;
 import com.user.userapi.application.employee.EmployeeAccountMissingException;
 import com.user.userapi.application.employee.EmployeeNotFoundException;
@@ -14,6 +15,7 @@ import com.user.userapi.application.employee.port.out.EmployeeRepository;
 import com.user.userapi.application.shared.port.out.TransactionRunner;
 import com.user.userapi.domain.account.Account;
 import com.user.userapi.domain.account.PasswordHash;
+import com.user.userapi.domain.audit.AuditRecord;
 import com.user.userapi.domain.authorization.EmployeeAccessPolicy;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeAlreadyActiveException;
@@ -28,7 +30,7 @@ import java.util.Objects;
  * Ordem: carregar em qualquer situação (404 se ausente) → política (404/403) → já ativo → 409 → conta travada
  * ({@code FOR UPDATE}; ausente → {@link EmployeeAccountMissingException}, nada gravado) → senha temporária e hash,
  * só depois da autorização → reativa (colisão de versão → 409) → grava a conta com troca obrigatória, contagem e
- * bloqueio zerados (Dúvida 6). As sessões anteriores à exclusão continuam revogadas (R003-12 CA-08).
+ * bloqueio zerados (Dúvida 6) → registro de auditoria (R004-01, R004-03). As sessões anteriores à exclusão continuam revogadas (R003-12 CA-08).
  */
 public class ReactivateEmployeeService implements ReactivateEmployeeUseCase {
 
@@ -37,18 +39,20 @@ public class ReactivateEmployeeService implements ReactivateEmployeeUseCase {
     private final TemporaryPasswordGenerator temporaryPasswordGenerator;
     private final PasswordHasher passwordHasher;
     private final TransactionRunner transactionRunner;
+    private final AuditTrail auditTrail;
     private final Clock clock;
 
     public ReactivateEmployeeService(EmployeeRepository employeeRepository, AccountRepository accountRepository,
                                      TemporaryPasswordGenerator temporaryPasswordGenerator,
                                      PasswordHasher passwordHasher, TransactionRunner transactionRunner,
-                                     Clock clock) {
+                                     AuditTrail auditTrail, Clock clock) {
         this.employeeRepository = Objects.requireNonNull(employeeRepository, "employeeRepository");
         this.accountRepository = Objects.requireNonNull(accountRepository, "accountRepository");
         this.temporaryPasswordGenerator =
             Objects.requireNonNull(temporaryPasswordGenerator, "temporaryPasswordGenerator");
         this.passwordHasher = Objects.requireNonNull(passwordHasher, "passwordHasher");
         this.transactionRunner = Objects.requireNonNull(transactionRunner, "transactionRunner");
+        this.auditTrail = Objects.requireNonNull(auditTrail, "auditTrail");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -78,6 +82,8 @@ public class ReactivateEmployeeService implements ReactivateEmployeeUseCase {
             Employee saved = employeeRepository.update(employee);
             account.resetPassword(temporaryHash, now);
             accountRepository.update(account);
+            // Último passo da transação; só a situação, sem a senha temporária (R004-02 CA-04, R004-04).
+            auditTrail.append(AuditRecord.employeeReactivated(actor.auditActor(), employeeId, now));
             return new EmployeeWithTemporaryPassword(saved, temporaryPassword);
         });
     }

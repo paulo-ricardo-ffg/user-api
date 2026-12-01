@@ -11,17 +11,25 @@ import static org.mockito.Mockito.when;
 
 import com.user.userapi.application.account.AuthenticatedUser;
 import com.user.userapi.application.account.port.out.SessionRepository;
+import com.user.userapi.application.audit.port.out.AuditTrail;
 import com.user.userapi.application.employee.EmployeeConcurrentUpdateException;
 import com.user.userapi.application.employee.EmployeeNotFoundException;
 import com.user.userapi.application.employee.EmployeeOperationForbiddenException;
 import com.user.userapi.application.employee.port.out.EmployeeRepository;
+import com.user.userapi.domain.account.AccountType;
 import com.user.userapi.domain.account.RevocationReason;
+import com.user.userapi.domain.audit.AuditAction;
+import com.user.userapi.domain.audit.AuditActor;
+import com.user.userapi.domain.audit.AuditRecord;
+import com.user.userapi.domain.audit.AuditedField;
+import com.user.userapi.domain.audit.FieldChange;
 import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
 import com.user.userapi.domain.employee.EmployeeStatus;
 import com.user.userapi.domain.employee.Role;
+import com.user.userapi.support.RecordingAuditTrail;
 import com.user.userapi.support.RecordingTransactionRunner;
 import com.user.userapi.support.TestActors;
 import java.time.Clock;
@@ -53,6 +61,10 @@ class DeactivateEmployeeServiceTest {
     @Mock
     private SessionRepository sessionRepository;
 
+    /** Spec 004: dublê sem efeito nos testes anteriores (não altera a lista de eventos da transação). */
+    @Mock
+    private AuditTrail auditTrail;
+
     private RecordingTransactionRunner transactionRunner;
 
     private DeactivateEmployeeService service;
@@ -60,7 +72,7 @@ class DeactivateEmployeeServiceTest {
     @BeforeEach
     void setUp() {
         transactionRunner = new RecordingTransactionRunner();
-        service = new DeactivateEmployeeService(employeeRepository, sessionRepository, transactionRunner,
+        service = new DeactivateEmployeeService(employeeRepository, sessionRepository, transactionRunner, auditTrail,
             Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -250,5 +262,65 @@ class DeactivateEmployeeServiceTest {
         verify(employeeRepository, never()).update(any());
         verifyNoInteractions(sessionRepository);
         assertThat(transactionRunner.events()).containsExactly("begin", "rollback", "begin", "rollback");
+    }
+
+    // ---- Spec 004: auditoria (R004-01 a R004-03, R004-06) ----
+
+    private RecordingAuditTrail recordingAudit;
+
+    /** Serviço com o dublê que anota {@code audit@tx} na transação falsa. */
+    private DeactivateEmployeeService auditedService() {
+        recordingAudit = new RecordingAuditTrail(transactionRunner);
+        return new DeactivateEmployeeService(employeeRepository, sessionRepository, transactionRunner,
+            recordingAudit, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    // R004-02 CA-04, R004-03: STATUS ACTIVE -> INACTIVE, depois da exclusão e da revogação, na mesma transação
+    @Test
+    void auditsDeletionAfterWrites() {
+        DeactivateEmployeeService audited = auditedService();
+        when(employeeRepository.findById(ID)).thenReturn(Optional.of(persisted(EmployeeStatus.ACTIVE)));
+        when(employeeRepository.update(any())).thenAnswer(invocation -> {
+            transactionRunner.record("employee.update");
+            return invocation.getArgument(0);
+        });
+        doAnswer(invocation -> {
+            transactionRunner.record("sessions.revokeAll");
+            return 1;
+        }).when(sessionRepository).revokeAllActiveByAccount(ID, RevocationReason.EMPLOYEE_DEACTIVATED, NOW);
+        AuthenticatedUser manager = TestActors.employee("300000001", Role.MANAGER, TestActors.TECNOLOGIA);
+
+        audited.deactivate(manager, "123456789");
+
+        assertThat(transactionRunner.events())
+            .containsExactly("begin", "employee.update@tx", "sessions.revokeAll@tx", "audit@tx", "commit");
+        AuditRecord record = recordingAudit.single();
+        assertThat(record.action()).isEqualTo(AuditAction.EMPLOYEE_DELETED);
+        assertThat(record.actor()).isEqualTo(new AuditActor(EmployeeId.of("300000001"), AccountType.EMPLOYEE));
+        assertThat(record.target()).isEqualTo(ID);
+        assertThat(record.occurredAt()).isEqualTo(NOW);
+        assertThat(record.changes()).containsExactly(FieldChange.of(AuditedField.STATUS, "ACTIVE", "INACTIVE"));
+    }
+
+    // R004-06 CA-01, R004-03 CA-03: 404, 403 e colisão de versão não geram registro
+    @Test
+    void deniedWritesNoAudit() {
+        DeactivateEmployeeService audited = auditedService();
+        AuthenticatedUser teamMember = TestActors.employee("100000001", Role.TEAM_MEMBER, TestActors.TECNOLOGIA);
+        AuthenticatedUser manager = TestActors.employee("300000001", Role.MANAGER, TestActors.TECNOLOGIA);
+        storedTarget(TestActors.active("100000002", Role.TEAM_MEMBER, TestActors.ARQUITETURA));
+        storedTarget(TestActors.active("300000002", Role.MANAGER, TestActors.ARQUITETURA));
+        when(employeeRepository.findById(ID)).thenReturn(Optional.of(persisted(EmployeeStatus.ACTIVE)));
+        when(employeeRepository.update(any())).thenThrow(new EmployeeConcurrentUpdateException());
+
+        assertThatThrownBy(() -> audited.deactivate(teamMember, "100000002"))
+            .isExactlyInstanceOf(EmployeeNotFoundException.class);
+        assertThatThrownBy(() -> audited.deactivate(manager, "300000002"))
+            .isExactlyInstanceOf(EmployeeOperationForbiddenException.class);
+        assertThatThrownBy(() -> audited.deactivate(ADMIN, "123456789"))
+            .isExactlyInstanceOf(EmployeeConcurrentUpdateException.class);
+
+        assertThat(recordingAudit.records()).isEmpty();
+        assertThat(transactionRunner.events()).doesNotContain("audit@tx", "audit@no-tx");
     }
 }

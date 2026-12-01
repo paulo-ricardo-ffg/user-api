@@ -6,6 +6,7 @@ import com.user.userapi.application.account.TemporaryPassword;
 import com.user.userapi.application.account.port.out.AccountRepository;
 import com.user.userapi.application.account.port.out.PasswordHasher;
 import com.user.userapi.application.account.port.out.TemporaryPasswordGenerator;
+import com.user.userapi.application.audit.port.out.AuditTrail;
 import com.user.userapi.application.employee.AccessDecisions;
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
 import com.user.userapi.application.employee.EmployeeIdAlreadyExistsException;
@@ -19,6 +20,8 @@ import com.user.userapi.application.employee.port.out.EmployeeRepository;
 import com.user.userapi.application.shared.port.out.TransactionRunner;
 import com.user.userapi.domain.account.Account;
 import com.user.userapi.domain.account.PasswordHash;
+import com.user.userapi.domain.audit.AuditRecord;
+import com.user.userapi.domain.audit.EmployeeSnapshot;
 import com.user.userapi.domain.authorization.EmployeeAccessPolicy;
 import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.Email;
@@ -31,7 +34,8 @@ import java.util.Objects;
 
 /**
  * Cadastro de funcionário com autorização e senha temporária (R003-06, R003-07), criando a conta {@code EMPLOYEE}
- * na mesma transação (R002-02 CA-02).
+ * na mesma transação (R002-02 CA-02), com o registro de auditoria como último passo dessa transação (R004-01,
+ * R004-03). A colisão de funcional desfaz a tentativa antes da auditoria.
  * <p>
  * Ordem (R003-03): departamento existe (400) → política de criação (403) → e-mail livre (409) → senha temporária
  * gerada e com hash uma única vez, fora da transação → laço de funcional. Assim, uma criação proibida nunca revela
@@ -52,14 +56,15 @@ public class RegisterEmployeeService implements RegisterEmployeeUseCase {
     private final TemporaryPasswordGenerator temporaryPasswordGenerator;
     private final PasswordHasher passwordHasher;
     private final TransactionRunner transactionRunner;
+    private final AuditTrail auditTrail;
     private final Clock clock;
     private final String emailDomain;
 
     public RegisterEmployeeService(EmployeeRepository employeeRepository, AccountRepository accountRepository,
                                    DepartmentRepository departmentRepository, EmployeeIdGenerator idGenerator,
                                    TemporaryPasswordGenerator temporaryPasswordGenerator,
-                                   PasswordHasher passwordHasher, TransactionRunner transactionRunner, Clock clock,
-                                   String emailDomain) {
+                                   PasswordHasher passwordHasher, TransactionRunner transactionRunner,
+                                   AuditTrail auditTrail, Clock clock, String emailDomain) {
         this.employeeRepository = Objects.requireNonNull(employeeRepository, "employeeRepository");
         this.accountRepository = Objects.requireNonNull(accountRepository, "accountRepository");
         this.departmentRepository = Objects.requireNonNull(departmentRepository, "departmentRepository");
@@ -68,6 +73,7 @@ public class RegisterEmployeeService implements RegisterEmployeeUseCase {
             Objects.requireNonNull(temporaryPasswordGenerator, "temporaryPasswordGenerator");
         this.passwordHasher = Objects.requireNonNull(passwordHasher, "passwordHasher");
         this.transactionRunner = Objects.requireNonNull(transactionRunner, "transactionRunner");
+        this.auditTrail = Objects.requireNonNull(auditTrail, "auditTrail");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.emailDomain = Objects.requireNonNull(emailDomain, "emailDomain");
     }
@@ -107,6 +113,9 @@ public class RegisterEmployeeService implements RegisterEmployeeUseCase {
                 Employee saved = transactionRunner.inTransaction(() -> {
                     Employee inserted = employeeRepository.saveNew(employee);
                     accountRepository.insert(Account.newEmployeeAccount(id, temporaryHash, now));
+                    // Último passo da transação: a auditoria entra no mesmo commit (R004-03).
+                    auditTrail.append(AuditRecord.employeeCreated(actor.auditActor(), EmployeeSnapshot.of(inserted),
+                        now));
                     return inserted;
                 });
                 return new EmployeeWithTemporaryPassword(saved, temporaryPassword);

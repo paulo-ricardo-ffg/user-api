@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.user.userapi.domain.account.AccountType;
 import com.user.userapi.domain.account.SessionId;
+import com.user.userapi.domain.audit.AuditActor;
 import com.user.userapi.domain.authorization.Actor;
 import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.EmployeeId;
@@ -56,5 +57,17 @@ class AuthenticatedUserTest {
         assertThat(actor).isEqualTo(Actor.admin(ID));
         assertThat(actor.admin()).isTrue();
         assertThat(actor.id()).isEqualTo(ID);
+    }
+
+    // R004-02 CA-01, CA-06: o ator da auditoria guarda a funcional e o tipo da conta, para ADMIN e EMPLOYEE
+    @Test
+    void auditActorKeepsIdAndAccountType() {
+        AuditActor admin = new AuditActor(ID, AccountType.ADMIN);
+        AuditActor employee = new AuditActor(ID, AccountType.EMPLOYEE);
+
+        assertThat(new AuthenticatedUser(ID, SID, AccountType.ADMIN, null, null, false).auditActor())
+            .isEqualTo(admin);
+        assertThat(new AuthenticatedUser(ID, SID, AccountType.EMPLOYEE, Role.COORD, DEPARTMENT, false).auditActor())
+            .isEqualTo(employee);
     }
 }

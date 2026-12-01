@@ -195,12 +195,13 @@ class UserApiApplicationIT {
     }
 
     // R001-13 CA-01; R002-04 CA-03: num banco vazio, todas as migrations (V1, V2 e a correção V3) são aplicadas em
-    // ordem, nada fica pendente e o Hibernate só valida o schema
+    // ordem, nada fica pendente e o Hibernate só valida o schema. Spec 004 (R004-05 CA-01): inclui a V5 da auditoria,
+    // validada pelo Hibernate com @ElementCollection + @OrderColumn.
     @Test
     void contextLoadsWithMigrationsAndValidate() {
         MigrationInfo[] applied = flyway.info().applied();
 
-        assertThat(applied).extracting(info -> info.getVersion().getVersion()).containsExactly("1", "2", "3", "4");
+        assertThat(applied).extracting(info -> info.getVersion().getVersion()).containsExactly("1", "2", "3", "4", "5");
         assertThat(applied).allSatisfy(info -> assertThat(info.getState().isFailed()).isFalse());
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");

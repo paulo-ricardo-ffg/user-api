@@ -202,6 +202,18 @@ class OpenApiDocumentIT {
         assertThat(description).doesNotContainIgnoringCase("pendente").contains("Autorização");
     }
 
+    /** T07 (spec 004), R004-05 CA-03: o OpenAPI não lista rota nem esquema de auditoria. */
+    @Test
+    void documentsNoAuditRoute() throws Exception {
+        JsonNode doc = apiDocs();
+
+        List<String> paths = fieldNames(doc.path("paths"));
+        assertThat(paths).isNotEmpty().contains("/employees");
+        assertThat(paths).noneMatch(path -> path.toLowerCase(java.util.Locale.ROOT).contains("audit"));
+        assertThat(fieldNames(doc.path("components").path("schemas")))
+            .noneMatch(schema -> schema.toLowerCase(java.util.Locale.ROOT).contains("audit"));
+    }
+
     private JsonNode apiDocs() throws Exception {
         ResponseEntity<String> response = rest.getForEntity("/v3/api-docs", String.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);

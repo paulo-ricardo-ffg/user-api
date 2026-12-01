@@ -24,6 +24,7 @@ import com.user.userapi.application.account.TemporaryPassword;
 import com.user.userapi.application.account.port.out.AccountRepository;
 import com.user.userapi.application.account.port.out.PasswordHasher;
 import com.user.userapi.application.account.port.out.TemporaryPasswordGenerator;
+import com.user.userapi.application.audit.port.out.AuditTrail;
 import com.user.userapi.application.employee.EmployeeAccountMissingException;
 import com.user.userapi.application.employee.EmployeeConcurrentUpdateException;
 import com.user.userapi.application.employee.EmployeeNotFoundException;
@@ -33,11 +34,17 @@ import com.user.userapi.application.employee.port.out.EmployeeRepository;
 import com.user.userapi.domain.account.Account;
 import com.user.userapi.domain.account.AccountType;
 import com.user.userapi.domain.account.PasswordHash;
+import com.user.userapi.domain.audit.AuditAction;
+import com.user.userapi.domain.audit.AuditActor;
+import com.user.userapi.domain.audit.AuditRecord;
+import com.user.userapi.domain.audit.AuditedField;
+import com.user.userapi.domain.audit.FieldChange;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeAlreadyActiveException;
 import com.user.userapi.domain.employee.EmployeeId;
 import com.user.userapi.domain.employee.EmployeeStatus;
 import com.user.userapi.domain.employee.Role;
+import com.user.userapi.support.RecordingAuditTrail;
 import com.user.userapi.support.RecordingTransactionRunner;
 import java.time.Clock;
 import java.time.Instant;
@@ -76,6 +83,10 @@ class ReactivateEmployeeServiceTest {
     @Mock
     private PasswordHasher passwordHasher;
 
+    /** Spec 004: dublê sem efeito nos testes anteriores (não altera a lista de eventos da transação). */
+    @Mock
+    private AuditTrail auditTrail;
+
     private RecordingTransactionRunner transactionRunner;
 
     private ReactivateEmployeeService service;
@@ -84,7 +95,7 @@ class ReactivateEmployeeServiceTest {
     void setUp() {
         transactionRunner = new RecordingTransactionRunner();
         service = new ReactivateEmployeeService(employeeRepository, accountRepository, temporaryPasswordGenerator,
-            passwordHasher, transactionRunner, Clock.fixed(NOW, ZoneOffset.UTC));
+            passwordHasher, transactionRunner, auditTrail, Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(temporaryPasswordGenerator.generate()).thenReturn(TEMPORARY);
         lenient().when(passwordHasher.hash(TEMPORARY.value())).thenReturn(TEMPORARY_HASH);
     }
@@ -268,5 +279,70 @@ class ReactivateEmployeeServiceTest {
         order.verify(passwordHasher).hash(TEMPORARY.value());
         order.verify(employeeRepository).update(target);
         order.verify(accountRepository).update(any());
+    }
+
+    // ---- Spec 004: auditoria (R004-01 a R004-03, R004-06) ----
+
+    private RecordingAuditTrail recordingAudit;
+
+    /** Serviço com o dublê que anota {@code audit@tx} na transação falsa. */
+    private ReactivateEmployeeService auditedService() {
+        recordingAudit = new RecordingAuditTrail(transactionRunner);
+        return new ReactivateEmployeeService(employeeRepository, accountRepository, temporaryPasswordGenerator,
+            passwordHasher, transactionRunner, recordingAudit, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    // R004-02 CA-04 (Dúvida 2 do design = A), R004-03: só STATUS, depois das duas escritas, sem a senha temporária
+    @Test
+    void auditsReactivationAfterWrites() {
+        ReactivateEmployeeService audited = auditedService();
+        Employee target = stored(inactive("100000002", Role.TEAM_MEMBER, TECNOLOGIA));
+        storedLockedAccount(target.id());
+        updateReturnsItsArgument();
+
+        audited.reactivate(COORD_T, "100000002");
+
+        assertThat(transactionRunner.events())
+            .containsExactly("begin", "employee.update@tx", "account.update@tx", "audit@tx", "commit");
+        AuditRecord record = recordingAudit.single();
+        assertThat(record.action()).isEqualTo(AuditAction.EMPLOYEE_REACTIVATED);
+        assertThat(record.actor()).isEqualTo(new AuditActor(EmployeeId.of("200000001"), AccountType.EMPLOYEE));
+        assertThat(record.target()).isEqualTo(target.id());
+        assertThat(record.occurredAt()).isEqualTo(NOW);
+        assertThat(record.changes()).containsExactly(FieldChange.of(AuditedField.STATUS, "INACTIVE", "ACTIVE"));
+        assertThat(record.changes()).extracting(FieldChange::newValue)
+            .doesNotContain(TEMPORARY.value(), TEMPORARY_HASH.value());
+    }
+
+    // R004-06 CA-02: reativar registro já ativo (409) não grava; nem 403/404
+    @Test
+    void alreadyActiveWritesNoAudit() {
+        ReactivateEmployeeService audited = auditedService();
+        stored(active("100000002", Role.TEAM_MEMBER, TECNOLOGIA));
+        stored(active("300000002", Role.MANAGER, ARQUITETURA));
+        stored(inactive("100000003", Role.TEAM_MEMBER, ARQUITETURA));
+
+        assertThatThrownBy(() -> audited.reactivate(MGR_T, "100000002"))
+            .isExactlyInstanceOf(EmployeeAlreadyActiveException.class);
+        assertThatThrownBy(() -> audited.reactivate(MGR_T, "300000002"))
+            .isExactlyInstanceOf(EmployeeOperationForbiddenException.class);
+        assertThatThrownBy(() -> audited.reactivate(COORD_T, "100000003"))
+            .isExactlyInstanceOf(EmployeeNotFoundException.class);
+
+        assertThat(recordingAudit.records()).isEmpty();
+    }
+
+    // Dúvida 8 da 003: funcionário sem conta (500) não grava auditoria
+    @Test
+    void missingAccountWritesNoAudit() {
+        ReactivateEmployeeService audited = auditedService();
+        Employee target = stored(inactive("100000002", Role.TEAM_MEMBER, TECNOLOGIA));
+        when(accountRepository.findByIdForUpdate(target.id())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> audited.reactivate(admin(), "100000002"))
+            .isExactlyInstanceOf(EmployeeAccountMissingException.class);
+
+        assertThat(recordingAudit.records()).isEmpty();
+        assertThat(transactionRunner.events()).containsExactly("begin", "rollback");
     }
 }

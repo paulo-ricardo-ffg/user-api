@@ -18,6 +18,7 @@ import com.user.userapi.application.account.service.LoadAuthenticatedUserService
 import com.user.userapi.application.account.service.LoginService;
 import com.user.userapi.application.account.service.LogoutService;
 import com.user.userapi.application.account.service.RefreshSessionService;
+import com.user.userapi.application.audit.port.out.AuditTrail;
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
 import com.user.userapi.application.employee.port.in.GetEmployeeUseCase;
@@ -70,10 +71,11 @@ public class UseCaseConfiguration {
                                                            TemporaryPasswordGenerator temporaryPasswordGenerator,
                                                            PasswordHasher passwordHasher,
                                                            TransactionRunner transactionRunner,
+                                                           AuditTrail auditTrail,
                                                            Clock clock,
                                                            EmployeeProperties employeeProperties) {
         return new RegisterEmployeeService(employeeRepository, accountRepository, departmentRepository,
-            employeeIdGenerator, temporaryPasswordGenerator, passwordHasher, transactionRunner, clock,
+            employeeIdGenerator, temporaryPasswordGenerator, passwordHasher, transactionRunner, auditTrail, clock,
             employeeProperties.emailDomain());
     }
 
@@ -90,17 +92,19 @@ public class UseCaseConfiguration {
     @Bean
     public UpdateEmployeeUseCase updateEmployeeUseCase(EmployeeRepository employeeRepository,
                                                        DepartmentRepository departmentRepository,
-                                                       TransactionRunner transactionRunner, Clock clock,
-                                                       EmployeeProperties employeeProperties) {
-        return new UpdateEmployeeService(employeeRepository, departmentRepository, transactionRunner, clock,
-            employeeProperties.emailDomain());
+                                                       TransactionRunner transactionRunner, AuditTrail auditTrail,
+                                                       Clock clock, EmployeeProperties employeeProperties) {
+        return new UpdateEmployeeService(employeeRepository, departmentRepository, transactionRunner, auditTrail,
+            clock, employeeProperties.emailDomain());
     }
 
     @Bean
     public DeactivateEmployeeUseCase deactivateEmployeeUseCase(EmployeeRepository employeeRepository,
                                                                SessionRepository sessionRepository,
-                                                               TransactionRunner transactionRunner, Clock clock) {
-        return new DeactivateEmployeeService(employeeRepository, sessionRepository, transactionRunner, clock);
+                                                               TransactionRunner transactionRunner,
+                                                               AuditTrail auditTrail, Clock clock) {
+        return new DeactivateEmployeeService(employeeRepository, sessionRepository, transactionRunner, auditTrail,
+            clock);
     }
 
     @Bean
@@ -108,9 +112,10 @@ public class UseCaseConfiguration {
                                                                AccountRepository accountRepository,
                                                                TemporaryPasswordGenerator temporaryPasswordGenerator,
                                                                PasswordHasher passwordHasher,
-                                                               TransactionRunner transactionRunner, Clock clock) {
+                                                               TransactionRunner transactionRunner,
+                                                               AuditTrail auditTrail, Clock clock) {
         return new ReactivateEmployeeService(employeeRepository, accountRepository, temporaryPasswordGenerator,
-            passwordHasher, transactionRunner, clock);
+            passwordHasher, transactionRunner, auditTrail, clock);
     }
 
     @Bean
@@ -121,9 +126,10 @@ public class UseCaseConfiguration {
                                                                          temporaryPasswordGenerator,
                                                                      PasswordHasher passwordHasher,
                                                                      TransactionRunner transactionRunner,
+                                                                     AuditTrail auditTrail,
                                                                      Clock clock) {
         return new ResetEmployeePasswordService(employeeRepository, accountRepository, sessionRepository,
-            temporaryPasswordGenerator, passwordHasher, transactionRunner, clock);
+            temporaryPasswordGenerator, passwordHasher, transactionRunner, auditTrail, clock);
     }
 
     @Bean

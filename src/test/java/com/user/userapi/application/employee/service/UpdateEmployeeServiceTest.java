@@ -18,6 +18,7 @@ import static org.mockito.Mockito.when;
 
 import com.user.userapi.application.account.AuthenticatedUser;
 import com.user.userapi.application.account.port.out.SessionRepository;
+import com.user.userapi.application.audit.port.out.AuditTrail;
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
 import com.user.userapi.application.employee.EmployeeConcurrentUpdateException;
 import com.user.userapi.application.employee.EmployeeNotFoundException;
@@ -25,11 +26,19 @@ import com.user.userapi.application.employee.EmployeeOperationForbiddenException
 import com.user.userapi.application.employee.UpdateEmployeeCommand;
 import com.user.userapi.application.employee.port.out.DepartmentRepository;
 import com.user.userapi.application.employee.port.out.EmployeeRepository;
+import com.user.userapi.domain.account.AccountType;
+import com.user.userapi.domain.audit.AuditAction;
+import com.user.userapi.domain.audit.AuditActor;
+import com.user.userapi.domain.audit.AuditRecord;
+import com.user.userapi.domain.audit.AuditedField;
+import com.user.userapi.domain.audit.FieldChange;
 import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
+import com.user.userapi.domain.employee.EmployeeId;
 import com.user.userapi.domain.employee.InvalidEmployeeDataException;
 import com.user.userapi.domain.employee.Role;
+import com.user.userapi.support.RecordingAuditTrail;
 import com.user.userapi.support.RecordingTransactionRunner;
 import java.lang.reflect.Field;
 import java.time.Clock;
@@ -59,6 +68,10 @@ class UpdateEmployeeServiceTest {
     @Mock
     private DepartmentRepository departmentRepository;
 
+    /** Spec 004: dublê sem efeito nos testes anteriores (não altera a lista de eventos da transação). */
+    @Mock
+    private AuditTrail auditTrail;
+
     private RecordingTransactionRunner transactionRunner;
 
     private UpdateEmployeeService service;
@@ -66,7 +79,7 @@ class UpdateEmployeeServiceTest {
     @BeforeEach
     void setUp() {
         transactionRunner = new RecordingTransactionRunner();
-        service = new UpdateEmployeeService(employeeRepository, departmentRepository, transactionRunner,
+        service = new UpdateEmployeeService(employeeRepository, departmentRepository, transactionRunner, auditTrail,
             Clock.fixed(NOW, ZoneOffset.UTC), DOMAIN);
     }
 
@@ -266,5 +279,93 @@ class UpdateEmployeeServiceTest {
         assertThat(Arrays.stream(UpdateEmployeeService.class.getDeclaredFields()).map(Field::getType))
             .doesNotContain(SessionRepository.class);
         assertThat(transactionRunner.events()).containsExactly("begin", "commit");
+    }
+
+    // ---- Spec 004: auditoria (R004-01 a R004-03, R004-06) ----
+
+    private RecordingAuditTrail recordingAudit;
+
+    /** Serviço com o dublê que anota {@code audit@tx} na transação falsa. */
+    private UpdateEmployeeService auditedService() {
+        recordingAudit = new RecordingAuditTrail(transactionRunner);
+        return new UpdateEmployeeService(employeeRepository, departmentRepository, transactionRunner, recordingAudit,
+            Clock.fixed(NOW, ZoneOffset.UTC), DOMAIN);
+    }
+
+    // R004-02 CA-02, R004-03: só nome e departamento (cargo igual não aparece), com anterior e novo, depois do update
+    @Test
+    void auditsChangedFieldsInsideTransactionAfterUpdate() {
+        UpdateEmployeeService audited = auditedService();
+        stored(active("100000002", Role.TEAM_MEMBER, TECNOLOGIA));
+        when(departmentRepository.existsByName("Arquitetura")).thenReturn(true);
+        when(employeeRepository.update(any())).thenAnswer(invocation -> {
+            transactionRunner.record("employee.update");
+            return invocation.getArgument(0);
+        });
+
+        audited.update(MGR_T, "100000002",
+            new UpdateEmployeeCommand("Nome Novo", null, "Arquitetura", Role.TEAM_MEMBER));
+
+        assertThat(transactionRunner.events()).containsExactly("begin", "employee.update@tx", "audit@tx", "commit");
+        AuditRecord record = recordingAudit.single();
+        assertThat(record.action()).isEqualTo(AuditAction.EMPLOYEE_UPDATED);
+        assertThat(record.actor()).isEqualTo(new AuditActor(EmployeeId.of("300000001"), AccountType.EMPLOYEE));
+        assertThat(record.target()).isEqualTo(EmployeeId.of("100000002"));
+        assertThat(record.occurredAt()).isEqualTo(NOW);
+        assertThat(record.changes()).containsExactly(
+            FieldChange.of(AuditedField.NAME, "Pessoa 100000002", "Nome Novo"),
+            FieldChange.of(AuditedField.DEPARTMENT, "Tecnologia", "Arquitetura"));
+    }
+
+    // R004-06 CA-03 (Dúvida 5 = A): PATCH permitido sem mudança efetiva não grava auditoria
+    @Test
+    void noChangesWritesNoAudit() {
+        UpdateEmployeeService audited = auditedService();
+        stored(active("100000002", Role.TEAM_MEMBER, TECNOLOGIA));
+
+        audited.update(MGR_T, "100000002", new UpdateEmployeeCommand(
+            "Pessoa 100000002", "P100000002@ITAU-UNIBANCO.COM.BR", "Tecnologia", Role.TEAM_MEMBER));
+
+        assertThat(recordingAudit.records()).isEmpty();
+        assertThat(transactionRunner.events()).containsExactly("begin", "commit");
+    }
+
+    // R004-06 CA-01: 404, 403 e 409 de e-mail não geram registro
+    @Test
+    void deniedOrConflictWritesNoAudit() {
+        UpdateEmployeeService audited = auditedService();
+        stored(active("100000003", Role.TEAM_MEMBER, ARQUITETURA));
+        stored(active("300000002", Role.MANAGER, ARQUITETURA));
+        stored(active("100000002", Role.TEAM_MEMBER, TECNOLOGIA));
+        when(employeeRepository.existsByEmail(Email.of("tomado@" + DOMAIN, DOMAIN))).thenReturn(true);
+
+        assertThatThrownBy(() -> audited.update(COORD_T, "100000003", name("Outro Nome")))
+            .isExactlyInstanceOf(EmployeeNotFoundException.class);
+        assertThatThrownBy(() -> audited.update(MGR_T, "300000002", name("Outro Nome")))
+            .isExactlyInstanceOf(EmployeeOperationForbiddenException.class);
+        assertThatThrownBy(() -> audited.update(MGR_T, "100000002",
+            new UpdateEmployeeCommand(null, "tomado@" + DOMAIN, null, null)))
+            .isExactlyInstanceOf(EmailAlreadyInUseException.class);
+
+        assertThat(recordingAudit.records()).isEmpty();
+        verify(employeeRepository, never()).update(any());
+    }
+
+    // R004-03 CA-03: colisão de versão (ou de e-mail) na gravação desfaz tudo antes da auditoria
+    @Test
+    void versionConflictWritesNoAudit() {
+        UpdateEmployeeService audited = auditedService();
+        stored(active("100000002", Role.TEAM_MEMBER, TECNOLOGIA));
+        when(employeeRepository.update(any()))
+            .thenThrow(new EmployeeConcurrentUpdateException())
+            .thenThrow(new EmailAlreadyInUseException());
+
+        assertThatThrownBy(() -> audited.update(admin(), "100000002", name("Outro Nome")))
+            .isExactlyInstanceOf(EmployeeConcurrentUpdateException.class);
+        assertThatThrownBy(() -> audited.update(admin(), "100000002", name("Mais Um Nome")))
+            .isExactlyInstanceOf(EmailAlreadyInUseException.class);
+
+        assertThat(recordingAudit.records()).isEmpty();
+        assertThat(transactionRunner.events()).containsExactly("begin", "rollback", "begin", "rollback");
     }
 }

@@ -104,8 +104,8 @@ class MigrationUpgradeIT {
         assertThat(count("SELECT count(*) FROM employees")).as("funcionários existentes preservados").isEqualTo(2);
         assertThat(count("SELECT count(*) FROM departments")).isEqualTo(4);
 
-        // A aplicação sobe sobre o banco atualizado: aplica as versões seguintes (V4 da spec 003), nada fica
-        // pendente e o Hibernate valida o schema.
+        // A aplicação sobe sobre o banco atualizado: aplica as versões seguintes (V4 da spec 003 e V5 da spec 004),
+        // nada fica pendente e o Hibernate valida o schema.
         try (ConfigurableApplicationContext context = new SpringApplicationBuilder(UserApiApplication.class)
             .web(WebApplicationType.NONE)
             .run("--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
@@ -118,9 +118,9 @@ class MigrationUpgradeIT {
                 "--app.security.admin.initial-password=Senha-Ficticia-Teste-" + UUID.randomUUID())) {
             Flyway applicationFlyway = context.getBean(Flyway.class);
             assertThat(applicationFlyway.info().pending()).isEmpty();
-            assertThat(applicationFlyway.info().applied()).hasSize(4);
+            assertThat(applicationFlyway.info().applied()).hasSize(5);
             assertThat(applicationFlyway.info().applied()).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4");
+                .containsExactly("1", "2", "3", "4", "5");
             assertThat(context.getBean(Environment.class).getProperty("spring.jpa.hibernate.ddl-auto"))
                 .isEqualTo("validate");
         }
