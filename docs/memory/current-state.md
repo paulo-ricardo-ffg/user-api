@@ -30,7 +30,36 @@
   - Desvio aceito e registrado no design: `TechnicalCredentialCheck`, porque o marcador sem padrão não derrubava a subida.
 - **CI do `a70017e` verde** (run `46712584050`).
 - **T14 concluída pelo `devops-docs`:** `docker build` com código 0, contexto de 51,56 kB, `id -u` = 999 (conferido pelo orquestrador). Imagem `user-api-admin:local`. O `Dockerfile` e o `.dockerignore` da raiz ficaram sem diff.
-- **Commit do lote 2 (T09–T14) proposto ao usuário.** Depois vem o lote 3 (T15–T19: Compose, fumaça, execução real, CI, README).
+- **Lote 2 da 006 gravado em `ddcc98f`** (01/12/2026). Sem push: `50c571a` e `ddcc98f` vão juntos ao fim do lote 3, porque a T18 precisa do push.
+- **LOTE 3 CONCLUÍDO PELO `devops-docs` (01/12/2026), sem commit.** O aviso de encerramento logo abaixo é histórico.
+  - Evidências em `.review/006-lote3-evidencias.md`.
+  - `clean verify` (agente): Surefire 1244, Failsafe 442.
+  - Fumaça `userapi-smoke-006-2`: 163 OK, 0 falhas.
+  - T17 em `userapi-006-real-2`: UP em 34 s; `SameSite=Strict` confirmado; logs limpos.
+  - Volumes novos preservados: `userapi-smoke-006-{1,2}`, `userapi-006-real-{1,2,3}`.
+  - **Decisões do orquestrador:**
+    - banco parado → o painel mostra OFFLINE, que é o "estado equivalente" que o R006-08 CA-05 admite; registrar na verification;
+    - fumaça com o Flyway V1–V5, correção do valor esperado.
+  - **Pergunta aberta ao usuário: logout do painel dá 403 no uso real** (o `XSRF-TOKEN` não é reemitido depois do login; o teste passava com `with(csrf())`). Isso viola o R006-07 CA-04. Opções:
+    - A) filtro que carrega o token CSRF a cada requisição, com teste antes (recomendada);
+    - B) registrar como limitação.
+  - **O usuário escolheu A** (01/12/2026), já registrado no design ("Ajustes da execução real"). A correção foi delegada ao `java-developer` (só `AdminSecurityConfiguration` e `AdminSecurityTest`, com teste antes).
+  - **Correção do logout concluída:** `CsrfCookieFilter`, porque o `csrf.spa()` não existe no 6.5.11. O teste falhou antes da correção.
+  - `verify` do orquestrador: Admin com código 0 e 29 testes; raiz com código 0, 1244 e 442.
+  - **Logout provado no Compose real** `userapi-006-logout-1`, com a imagem posterior à correção. Evidência em `.review/006-lote3-evidencias.md`; volume preservado.
+  - T15, T16, T17 e T19 concluídas; T18 em andamento (falta o CI).
+  - **Commit do lote 3 proposto ao usuário.** Depois: push de `50c571a` + `ddcc98f` + lote 3 para a `ci-test`, link do CI com os 2 jobs (fecha a T18) e T20 (verification e revisões).
+- (histórico) **SESSÃO ENCERRADA PELO USUÁRIO com o lote 3 em andamento (01/12/2026).**
+  - O agente do lote 3 não entregou o relatório.
+  - Na pasta principal, sem commit: `.env.example`, `.github/workflows/ci.yml`, `README.md`, `docker-compose.yml`, `scripts/smoke-test.ps1` e o novo `src/test/.../infrastructure/ActuatorConfigFilesTest.java`.
+  - Nenhum projeto do Compose estava de pé no encerramento (`docker compose ls` vazio).
+  - Numa sessão nova:
+    1. ler `.review/006-lote3-evidencias.md`, se existir, e o `git diff` desses arquivos;
+    2. delegar a um `devops-docs` novo **terminar e revisar** as T15–T19 a partir do que existe, com as mesmas regras (variáveis só em memória, nenhum `.env`, volumes nunca apagados, projetos do Compose com nomes novos, sem commit);
+    3. refazer o que não tiver evidência: fumaça, roteiro da T17 e comandos do README;
+    4. rodar o `clean verify` do orquestrador e propor o commit;
+    5. propor o push de `50c571a` + `ddcc98f` + o lote 3 para a `ci-test`.
+- **Lote 3 (T15, T16, T18, T17 e T19) delegado ao `devops-docs`.** As variáveis ficam só em memória: o hook de segredos bloqueia qualquer acesso a `.env`. O rascunho das evidências fica em `.review/006-lote3-evidencias.md`.
 - **Actuator dentro do Admin: o usuário escolheu A** (manter, atrás do login) em 01/12/2026. Registrado no design.
 - No GitHub, `paulo-ricardo-ffg/user-api` é **privado**; a `main` (`221f0c0`, fim da Fase 2) está lá e é a branch padrão.
 - Specs 001–004 implementadas; 005 sem a T15 (falha demonstrada) e sem a T16 (PR).

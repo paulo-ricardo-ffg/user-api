@@ -2,7 +2,7 @@
 
 API REST interna de um banco **fictício** para cadastrar, consultar, alterar, desativar e reativar colaboradores (funcionários), com autenticação e permissões por cargo e departamento. Solução de desafio técnico, feita com DDD, arquitetura hexagonal e desenvolvimento guiado por especificação (SDD).
 
-- **Versão atual:** Fases 3 e 4 em andamento: specs `docs/sdd/specs/001-cadastro-funcionarios/` (cadastro), `docs/sdd/specs/002-contas-autenticacao/` (contas e autenticação), `docs/sdd/specs/003-autorizacao-operacoes/` (autorização e operações), `docs/sdd/specs/004-auditoria-demo/` (auditoria e perfil `demo`) e `docs/sdd/specs/005-qualidade-ci/` (qualidade e integração contínua).
+- **Versão atual:** Fases 3 e 4 em andamento: specs `docs/sdd/specs/001-cadastro-funcionarios/` (cadastro), `docs/sdd/specs/002-contas-autenticacao/` (contas e autenticação), `docs/sdd/specs/003-autorizacao-operacoes/` (autorização e operações), `docs/sdd/specs/004-auditoria-demo/` (auditoria e perfil `demo`), `docs/sdd/specs/005-qualidade-ci/` (qualidade e integração contínua) e `docs/sdd/specs/006-spring-boot-admin/` (Actuator protegido e Spring Boot Admin).
 - **Atualizado em:** 01/12/2026.
 - Todos os nomes, e-mails e senhas deste documento são **fictícios**.
 
@@ -23,16 +23,17 @@ API REST interna de um banco **fictício** para cadastrar, consultar, alterar, d
 9. [Senha temporária e primeiro acesso](#senha-temporária-e-primeiro-acesso)
 10. [Auditoria](#auditoria)
 11. [Perfil demo (somente demonstração)](#perfil-demo-somente-demonstração)
-12. [Testes e cobertura](#testes-e-cobertura)
-13. [Integração contínua](#integração-contínua)
-14. [Teste de fumaça](#teste-de-fumaça)
-15. [Swagger UI e OpenAPI](#swagger-ui-e-openapi)
-16. [Exemplos de chamada](#exemplos-de-chamada)
-17. [Diferenças em relação ao enunciado](#diferenças-em-relação-ao-enunciado)
-18. [Arquitetura](#arquitetura)
-19. [Decisões registradas](#decisões-registradas)
-20. [Limitações conhecidas](#limitações-conhecidas)
-21. [Uso de IA](#uso-de-ia)
+12. [Spring Boot Admin e Actuator](#spring-boot-admin-e-actuator)
+13. [Testes e cobertura](#testes-e-cobertura)
+14. [Integração contínua](#integração-contínua)
+15. [Teste de fumaça](#teste-de-fumaça)
+16. [Swagger UI e OpenAPI](#swagger-ui-e-openapi)
+17. [Exemplos de chamada](#exemplos-de-chamada)
+18. [Diferenças em relação ao enunciado](#diferenças-em-relação-ao-enunciado)
+19. [Arquitetura](#arquitetura)
+20. [Decisões registradas](#decisões-registradas)
+21. [Limitações conhecidas](#limitações-conhecidas)
+22. [Uso de IA](#uso-de-ia)
 
 ## Tecnologias
 | Item | Versão | Onde está definido |
@@ -46,6 +47,9 @@ API REST interna de um banco **fictício** para cadastrar, consultar, alterar, d
 | ArchUnit | 1.5.1 | `pom.xml` |
 | JaCoCo | 0.8.16 | `pom.xml` |
 | Testcontainers | versão gerenciada pelo Boot | `pom.xml` |
+| Spring Boot Actuator | versão gerenciada pelo Boot | `pom.xml` |
+| Spring Boot Admin (servidor) | 3.5.11 | `admin-server/pom.xml` |
+| Spring Cloud (só `spring-cloud-commons`, registro estático da API no Admin) | 2025.0.3 | `admin-server/pom.xml` |
 | Maven | via Maven Wrapper (`mvnw.cmd`) | `.mvn/` |
 
 ## Pré-requisitos (Windows)
@@ -95,7 +99,7 @@ Remove-Variable key
 ```
 
 ## Executar com Docker Compose (clone limpo)
-Sobe o PostgreSQL e a aplicação. O build da imagem é feito em dois estágios (JDK para compilar, JRE para executar) e a aplicação roda com um usuário sem root (`app`).
+Sobe o PostgreSQL, a aplicação e o painel do Spring Boot Admin (ver [Spring Boot Admin e Actuator](#spring-boot-admin-e-actuator)). O build das imagens é feito em dois estágios (JDK para compilar, JRE para executar) e os processos rodam com usuários sem root (`app` na API, `admin` no painel).
 
 ```powershell
 git clone <url-do-repositorio> user-api   # URL a confirmar na publicação
@@ -108,14 +112,17 @@ Copy-Item .env.example .env
 
 # 3. Abra o .env e troque os outros marcadores por valores fictícios seus:
 #    POSTGRES_USER, POSTGRES_PASSWORD e APP_SECURITY_ADMIN_INITIAL_PASSWORD
-#    (senha inicial do primeiro ADMIN: 12 a 64 caracteres, até 72 bytes em UTF-8).
+#    (senha inicial do primeiro ADMIN: 12 a 64 caracteres, até 72 bytes em UTF-8),
+#    ADMIN_SERVER_USERNAME e ADMIN_SERVER_PASSWORD (login do painel do Admin) e
+#    APP_SECURITY_ACTUATOR_USERNAME e APP_SECURITY_ACTUATOR_PASSWORD (credencial técnica do Actuator).
+#    As duas senhas novas: 12 caracteres a 72 bytes; os usuários não podem ter ':'.
 notepad .env
 
 # 4. Suba tudo
 docker compose up --build
 ```
 
-- O Compose para com erro se `POSTGRES_USER`, `POSTGRES_PASSWORD` ou `APP_SECURITY_JWT_PRIVATE_KEY` não estiverem definidos (`${VAR:?...}` no `docker-compose.yml`).
+- O Compose para com erro se `POSTGRES_USER`, `POSTGRES_PASSWORD`, `APP_SECURITY_JWT_PRIVATE_KEY`, `APP_SECURITY_ACTUATOR_USERNAME`, `APP_SECURITY_ACTUATOR_PASSWORD`, `ADMIN_SERVER_USERNAME` ou `ADMIN_SERVER_PASSWORD` não estiverem definidos (`${VAR:?...}` no `docker-compose.yml`), inclusive no `docker compose down` e no `config`. Exemplo: `required variable ADMIN_SERVER_PASSWORD is missing a value: defina ADMIN_SERVER_PASSWORD no .env`.
 - A aplicação só sobe depois que o banco passa no healthcheck (`pg_isready`).
 - O build da imagem instala o `unzip` só no estágio de compilação: o Maven Wrapper confere o SHA-256 do `.zip` do Maven (`distributionSha256Sum`) e, sem `unzip`, baixaria o `.tar.gz`, cujo hash é outro. A imagem final não contém o `unzip`.
 - Na primeira subida, o Flyway cria as tabelas (`V1` funcionários e departamentos, `V2` e `V3` contas e sessões, `V4` motivo de revogação por redefinição de senha, `V5` auditoria, em `src/main/resources/db/migration/`); o Hibernate apenas valida o schema (`ddl-auto: validate`).
@@ -127,7 +134,7 @@ docker compose up --build
   ```
 
   Se a variável estiver vazia ou fora das regras e não houver `ADMIN`, a aplicação **não sobe** e o log diz qual regra falhou (sem mostrar o valor). Depois que o `ADMIN` existe, a variável deixa de ser exigida e mudá-la não altera a senha dele.
-- Endereço da API: `http://localhost:8080` (ou a porta definida em `APP_PORT`). A porta é publicada em todas as interfaces do computador; o banco, só em `127.0.0.1`.
+- Endereço da API: `http://localhost:8080` (ou a porta definida em `APP_PORT`). A porta é publicada em todas as interfaces do computador; o banco e o painel do Admin (`http://127.0.0.1:8081`, ou `ADMIN_PORT`), só em `127.0.0.1`.
 - Para parar: `Ctrl+C` e depois `docker compose down`. O comando `docker compose down` **sem** `-v` preserva o volume `db-data` com os dados. Usar `-v` apaga o volume e todos os dados (inclusive a conta `ADMIN`).
 
 ## Executar localmente (banco no Docker)
@@ -182,13 +189,23 @@ Nenhuma senha nem chave tem valor padrão no código. O `.env.example` contém a
 | `APP_SECURITY_ADMIN_INITIAL_PASSWORD` | só sem `ADMIN` no banco | vazio | Senha inicial do primeiro `ADMIN`; repassada à aplicação |
 | `APP_PORT` | não | `8080` | Porta da aplicação no host (todas as interfaces) |
 | `DB_HOST_PORT` | não | `5432` | Porta do banco no host (sempre em `127.0.0.1`) |
+| `APP_SECURITY_ACTUATOR_USERNAME` | sim | — | Usuário técnico do Actuator; repassado à aplicação **e** ao `admin` (o painel usa-o para consultar a API) |
+| `APP_SECURITY_ACTUATOR_PASSWORD` | sim | — | Senha técnica do Actuator (12 caracteres a 72 bytes); repassada à aplicação e ao `admin` |
+| `ADMIN_SERVER_USERNAME` | sim | — | Usuário do login do painel do Spring Boot Admin |
+| `ADMIN_SERVER_PASSWORD` | sim | — | Senha do login do painel (12 caracteres a 72 bytes) |
+| `ADMIN_PORT` | não | `8081` | Porta do painel no host (sempre em `127.0.0.1`) |
 
-Marcadores do `.env.example` para as variáveis novas:
+Marcadores do `.env.example` para as variáveis de autenticação e do Admin:
 
 ```
 APP_SECURITY_JWT_PRIVATE_KEY=<cole-aqui-a-chave-privada-rsa-pkcs8-em-base64>
 APP_SECURITY_JWT_ISSUER=user-api
 APP_SECURITY_ADMIN_INITIAL_PASSWORD=<defina-uma-senha-de-12-a-64-caracteres>
+ADMIN_PORT=8081
+ADMIN_SERVER_USERNAME=<defina-um-usuario-do-painel>
+ADMIN_SERVER_PASSWORD=<defina-uma-senha-de-no-minimo-12-caracteres>
+APP_SECURITY_ACTUATOR_USERNAME=<defina-um-usuario-tecnico>
+APP_SECURITY_ACTUATOR_PASSWORD=<defina-uma-senha-tecnica-de-no-minimo-12-caracteres>
 ```
 
 **Lidas pela aplicação** (`src/main/resources/application.yaml`). No Compose elas já são preenchidas a partir das variáveis acima; defina-as você mesmo apenas na execução local:
@@ -202,6 +219,20 @@ APP_SECURITY_ADMIN_INITIAL_PASSWORD=<defina-uma-senha-de-12-a-64-caracteres>
 | `APP_SECURITY_JWT_PRIVATE_KEY` | sim | — | `app.security.jwt.private-key` |
 | `APP_SECURITY_JWT_ISSUER` | não | `user-api` | `app.security.jwt.issuer` |
 | `APP_SECURITY_ADMIN_INITIAL_PASSWORD` | só sem `ADMIN` no banco | vazio | `app.security.admin.initial-password` |
+| `APP_SECURITY_ACTUATOR_USERNAME` | não (as duas juntas ou nenhuma) | vazio | `app.security.actuator.username` |
+| `APP_SECURITY_ACTUATOR_PASSWORD` | não (as duas juntas ou nenhuma) | vazio | `app.security.actuator.password` |
+
+- **Credencial técnica do Actuator na execução local:** sem as duas variáveis, a aplicação sobe normalmente, `GET /actuator/health` continua público (só `status`) e todo o resto de `/actuator` responde 401. Com só uma delas, ou com a senha fora das regras (12 caracteres a 72 bytes; usuário sem `:`), a aplicação **não sobe** e a mensagem cita a variável, sem mostrar o valor. No Compose as duas são obrigatórias.
+
+**Lidas pelo Spring Boot Admin** (`admin-server/src/main/resources/application.yaml`; no Compose, preenchidas pelo serviço `admin`):
+
+| Variável | Obrigatória | Padrão | Uso |
+|---|---|---|---|
+| `ADMIN_SERVER_USERNAME` | sim | — | Usuário do login do painel; sem ela o Admin não sobe |
+| `ADMIN_SERVER_PASSWORD` | sim | — | Senha do login do painel (12 caracteres a 72 bytes); sem ela o Admin não sobe |
+| `APP_SECURITY_ACTUATOR_USERNAME` | sim | — | Usuário técnico que o painel envia (HTTP Basic) ao Actuator da API |
+| `APP_SECURITY_ACTUATOR_PASSWORD` | sim | — | Senha técnica que o painel envia ao Actuator da API |
+| `USER_API_URL` | não | `http://app:8080` | Endereço da API registrado no painel (no Compose, o nome do serviço `app`) |
 
 ## Autenticação
 | Rota | Acesso | O que faz |
@@ -344,7 +375,7 @@ Como funciona:
 Os e-mails são `<nome.sobrenome>@` + o domínio configurado (por exemplo, `tiago.moreira@itau-unibanco.com.br`).
 
 ### Subir o ambiente de demonstração
-A partir de um clone limpo, prepare o `.env` como em [Executar com Docker Compose](#executar-com-docker-compose-clone-limpo) (`POSTGRES_USER`, `POSTGRES_PASSWORD` e a chave do JWT; `APP_SECURITY_ADMIN_INITIAL_PASSWORD` pode ficar vazio). Depois:
+A partir de um clone limpo, prepare o `.env` como em [Executar com Docker Compose](#executar-com-docker-compose-clone-limpo) (`POSTGRES_USER`, `POSTGRES_PASSWORD`, a chave do JWT e as quatro credenciais do Admin e do Actuator; `APP_SECURITY_ADMIN_INITIAL_PASSWORD` pode ficar vazio). O painel do Admin também sobe, só em `127.0.0.1`. Depois:
 
 ```powershell
 # Nome de projeto próprio (-p userapi-demo): volume próprio (userapi-demo_db-data), banco novo e vazio,
@@ -434,6 +465,100 @@ curl.exe -s -o NUL -w "%{http_code}`n" -X DELETE -H "Authorization: Bearer $tMgr
 - Repetir o passo 7 com o mesmo nome devolve 200 sem mudança e não grava auditoria. O access token vale 15 minutos; se o roteiro demorar mais, repita o passo 1.
 - Para recomeçar do zero sem apagar nada, use outro nome de projeto (por exemplo, `-p userapi-demo-2`), que cria outro volume.
 
+## Spring Boot Admin e Actuator
+A API expõe o **Spring Boot Actuator** em `/actuator` (mesma porta da API) e o Compose sobe um painel do **Spring Boot Admin** (serviço `admin`, projeto `admin-server/`) que monitora a API: estado, health com os componentes e métricas.
+
+**Endpoints expostos do Actuator** (só leitura; nenhum outro existe):
+
+| Rota | Sem credencial | Com a credencial técnica (HTTP Basic) |
+|---|---|---|
+| `GET /actuator/health` | **pública**: 200 `{"status":"UP"}` (ou 503 `{"status":"DOWN"}`), só o `status`; credencial inválida é ignorada | 200 com os componentes (`db`, `diskSpace`, `ping`, `ssl`) e detalhes |
+| `GET /actuator` | 401 | 200, links de `health`, `info` e `metrics` |
+| `GET /actuator/info` | 401 | 200, só o bloco `build` (artefato, nome, versão, grupo) |
+| `GET /actuator/metrics` e `/actuator/metrics/{nome}` | 401 | 200, JSON de métricas |
+| Qualquer outro caminho (`env`, `heapdump`, `shutdown`, `beans`...) | 401 (igual aos demais, não revela se existe) | 404 |
+
+- O 401 é Problem Details em português, com `WWW-Authenticate: Basic realm="actuator"`; usuário inexistente e senha errada dão a mesma resposta.
+- A credencial técnica vale **só** no `/actuator`: em `/employees` e `/auth` ela não autentica ninguém (lá só vale o Bearer). E um token Bearer não abre o Actuator.
+- O Actuator não cria sessão nem cookie, e não aparece no Swagger.
+
+### Subir o painel
+O `docker compose up --build` de [Executar com Docker Compose](#executar-com-docker-compose-clone-limpo) já sobe o `admin`, desde que o `.env` tenha as quatro variáveis (ver [Variáveis de ambiente](#variáveis-de-ambiente)):
+- `ADMIN_SERVER_USERNAME` e `ADMIN_SERVER_PASSWORD`: login do painel;
+- `APP_SECURITY_ACTUATOR_USERNAME` e `APP_SECURITY_ACTUATOR_PASSWORD`: credencial técnica, a mesma na API e no painel.
+
+```powershell
+docker compose up --build -d
+docker compose ps --format "table {{.Service}}\t{{.State}}\t{{.Ports}}"
+# Saída com as portas padrão (na execução de 01/12/2026 foram 28080, 25432 e 28081):
+# SERVICE   STATE     PORTS
+# admin     running   127.0.0.1:8081->8080/tcp
+# app       running   0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp
+# db        running   127.0.0.1:5432->5432/tcp
+```
+
+- **Painel:** <http://127.0.0.1:8081> (ou a porta de `ADMIN_PORT`), **só na interface local** do computador. Sem login, qualquer página leva a `/login`; entre com `ADMIN_SERVER_USERNAME` e `ADMIN_SERVER_PASSWORD`.
+- Depois da subida, a instância **`user-api`** aparece como **UP** (na execução de 01/12/2026, cerca de 35 segundos depois do fim do `up`; o critério é até 2 minutos). Nos detalhes dela ficam o health com os componentes, as métricas e o `info`. A senha técnica não aparece no painel (ela não vai nos metadados da instância).
+- O painel registra a API de forma estática (endereço `http://app:8080`, sem cliente do Admin na API). A API funciona igual com o painel parado.
+- **Banco fora do ar:** o `GET /actuator/health` da API responde 503 `{"status":"DOWN"}`, mas só depois de cerca de 30 segundos (o tempo de espera por uma conexão do pool). O painel desiste da consulta antes disso e mostra a instância como **OFFLINE**. Quando o banco volta, ela retorna a **UP** em poucos segundos (execução de 01/12/2026: 18 segundos).
+- O login do painel usa formulário com proteção CSRF; o cookie de sessão é `HttpOnly` e `SameSite=Strict`. O `/actuator/health` do próprio painel também fica atrás do login.
+
+### Testar o Actuator (PowerShell 5.1 + `curl.exe`)
+```powershell
+$base = 'http://localhost:8080'   # ajuste se mudou APP_PORT
+
+# Público: só o status                                          esperado: {"status":"UP"}
+curl.exe -s "$base/actuator/health"
+
+# Sem credencial                                                esperado: 401
+curl.exe -s -o NUL -w "%{http_code}`n" "$base/actuator/metrics"
+
+# Credencial técnica: a janela pede o usuário e a senha de APP_SECURITY_ACTUATOR_* (sem exibir a senha)
+$cred = Get-Credential -Message 'Credencial técnica do Actuator'
+$u = $cred.UserName; $p = $cred.GetNetworkCredential().Password
+
+curl.exe -s -u "${u}:${p}" "$base/actuator/health"                    # 200 com os componentes
+curl.exe -s -u "${u}:${p}" "$base/actuator/metrics/jvm.memory.used"   # 200, JSON da métrica
+curl.exe -s -u "${u}:${p}" "$base/actuator/info"                      # 200, bloco build
+curl.exe -s -o NUL -w "%{http_code}`n" -u "${u}:${p}" "$base/actuator/env"   # 404 (não exposto)
+Remove-Variable cred, u, p
+```
+
+Saídas obtidas (execução de 01/12/2026, com as portas trocadas para 28080/28081 e valores fictícios; trechos):
+
+```
+{"status":"UP"}
+401
+{"status":"UP","components":{"db":{"status":"UP","details":{"database":"PostgreSQL","validationQuery":"isValid()"}},"diskSpace":{...},"ping":{"status":"UP"},"ssl":{...}}}
+{"name":"jvm.memory.used","description":"The amount of used memory","baseUnit":"bytes","measurements":[{"statistic":"VALUE","value":2.2112004E8}],...}
+{"build":{"artifact":"user-api","name":"user-api","time":"1980-02-01T00:00:00Z","version":"0.0.1-SNAPSHOT","group":"com.user"}}
+404
+```
+
+- O `-u` do `curl.exe` passa a senha na linha de comando do processo (visível para outros processos do mesmo usuário enquanto ele roda). Para uso local de teste isso é aceitável; não use a credencial técnica de um ambiente real assim.
+- O 401 sem credencial (`curl.exe -s -i "$base/actuator/metrics"`):
+
+  ```
+  HTTP/1.1 401
+  WWW-Authenticate: Basic realm="actuator"
+  Content-Type: application/problem+json;charset=UTF-8
+
+  {"type":"about:blank","title":"Não autenticado","status":401,"detail":"Credencial ausente ou inválida.","instance":"/actuator/metrics"}
+  ```
+
+- Painel sem login: `curl.exe -s -o NUL -D - http://127.0.0.1:8081/` → `HTTP/1.1 302` com `Location: http://127.0.0.1:8081/login`.
+- Usuário do processo do painel: `docker compose exec admin id -u` → `999` (usuário `admin`, sem root).
+
+### Build e testes do Admin
+O `admin-server/` é um projeto Maven separado (o `.\mvnw.cmd verify` da raiz não o compila). Ele usa o mesmo Maven Wrapper da raiz:
+
+```powershell
+.\mvnw.cmd -f admin-server/pom.xml verify
+
+# Imagem, sem o Compose (contexto na raiz; exclusões em admin-server/Dockerfile.dockerignore)
+docker build -f admin-server/Dockerfile -t user-api-admin:local .
+```
+
 ## Testes e cobertura
 ```powershell
 # Testes unitários (domínio, casos de uso, adaptadores), testes web (MockMvc) e ArchUnit.
@@ -481,7 +606,13 @@ O que ele verifica, num executor `ubuntu-latest` com Java 21 (Temurin) e cache d
 2. `./mvnw verify`: compilação, testes unitários, ArchUnit, `*IT` com PostgreSQL real via Testcontainers e as metas do JaCoCo.
 3. Build da imagem Docker a partir do `Dockerfile` (**sem publicação**: nenhum login nem push em registro), só se o `verify` passou.
 
-**Artefatos:** cada execução publica o artefato `relatorios` (também quando falha), guardado por 14 dias, com `target/surefire-reports/`, `target/failsafe-reports/` e `target/site/` (relatórios do JaCoCo).
+Um segundo job, **`admin-server`** (*Admin server (verify e imagem)*), roda em paralelo ao da API, no mesmo workflow:
+1. `./mvnw -B -ntp -f admin-server/pom.xml verify`: compilação e testes do Spring Boot Admin (login, CSRF, registro da API e subida), com o mesmo Maven Wrapper da raiz.
+2. Build da imagem do Admin com `docker build --file admin-server/Dockerfile .` (contexto na raiz; **sem publicação**).
+
+A execução falha se qualquer um dos dois jobs falhar.
+
+**Artefatos:** cada execução publica o artefato `relatorios` (também quando falha), guardado por 14 dias, com `target/surefire-reports/`, `target/failsafe-reports/` e `target/site/` (relatórios do JaCoCo), e o artefato `relatorios-admin-server`, com `admin-server/target/surefire-reports/`.
 
 **Onde ver:** na aba **Actions** do repositório no GitHub (cada execução tem os passos, o log e o artefato para baixar) e na seção de verificações (*checks*) de cada pull request.
 
@@ -499,7 +630,7 @@ O script `scripts/smoke-test.ps1` sobe a aplicação completa com o Docker Compo
 Requisitos e comportamento:
 - Exige o **Docker Desktop** em execução.
 - Exige `POSTGRES_USER` e `POSTGRES_PASSWORD` **no ambiente da sessão** (o script não lê nem cria o `.env`). Sem elas, termina com código 2.
-- **Chave do JWT e senhas:** o script gera uma chave RSA de 3072 bits **só em memória** e senhas aleatórias (do `ADMIN` e as novas senhas dos funcionários) a cada execução, sem gravar arquivo e sem exibir os valores. No fim, as variáveis da sessão voltam ao que eram antes.
+- **Chave do JWT e senhas:** o script gera uma chave RSA de 3072 bits **só em memória** e senhas aleatórias (do `ADMIN` e as novas senhas dos funcionários) a cada execução, sem gravar arquivo e sem exibir os valores. Também define, só em memória, a credencial técnica do Actuator e o login do painel (`APP_SECURITY_ACTUATOR_*` e `ADMIN_SERVER_*`), que o Compose exige; o serviço `admin` sobe junto, mas a fumaça não o verifica (o roteiro do Admin está em [Spring Boot Admin e Actuator](#spring-boot-admin-e-actuator)). No fim, as variáveis da sessão voltam ao que eram antes.
 - Exige um ambiente do zero: se o volume `<projeto>_db-data` já existir, o script para sem alterar nada. Use outro `-ProjectName` a cada execução.
 - No fim, executa `docker compose -p <projeto> down` **sem** `-v` (o volume é preservado), a menos que você passe `-KeepRunning`.
 - Código de saída: `0` sem falhas, `1` com falhas.
@@ -511,6 +642,7 @@ $env:POSTGRES_USER = 'smoke_user'
 $env:POSTGRES_PASSWORD = 'smoke-fake-pass-123'
 $env:APP_PORT = '18080'
 $env:DB_HOST_PORT = '15432'
+$env:ADMIN_PORT = '18081'
 .\scripts\smoke-test.ps1 -ProjectName userapi-smoke-exemplo
 ```
 
@@ -809,6 +941,8 @@ Arquitetura hexagonal (portas e adaptadores) com DDD, em um único módulo Maven
 | `adapter.out.security` | BCrypt, gerador de refresh token e emissor de JWT |
 | `infrastructure` | Configuração: beans dos casos de uso, cadeia de segurança, chave e JWT, `Clock`, criação do primeiro `ADMIN`, propriedades e OpenAPI |
 
+O painel do Spring Boot Admin fica fora desse módulo, em `admin-server/` (projeto Maven separado, com `pom.xml` e `Dockerfile` próprios, sem dependência da API nem da API para ele); ver [Spring Boot Admin e Actuator](#spring-boot-admin-e-actuator).
+
 As regras de dependência (por exemplo, `domain` sem Spring, JPA, Servlet, Jackson e Bean Validation; `application` só com `domain`; a política de autorização usada só pela `application`; controllers e configuração de segurança sem verificação de cargo ou departamento) são verificadas pelo ArchUnit no build.
 
 Fluxo de um `POST /employees`:
@@ -856,7 +990,12 @@ Erros em qualquer ponto -> ApiExceptionHandler ou tratadores de segurança -> ap
 - **Sem CD:** o CI só verifica e constrói a imagem; não há implantação nem publicação de imagem em registro.
 - **Actions fixadas pela tag maior** (`actions/checkout@v7`, `actions/setup-java@v6`, `actions/upload-artifact@v7`), não pelo SHA do commit: uma nova versão dentro da mesma tag maior é usada automaticamente, sem revisão.
 - **Sem verificação automática de vulnerabilidades** nas dependências (nem no CI).
-- **Sem Actuator nem healthcheck da aplicação** no Compose (o Actuator entra na Fase 5, protegido). O Compose só espera o healthcheck do banco.
+- **Sem healthcheck do `app` no Compose:** o Compose só espera o healthcheck do banco; o `admin` depende do `app` apenas pela ordem de criação (a imagem JRE não traz `curl` nem `wget`). Enquanto a API sobe, o painel mostra a instância fora do ar e atualiza sozinho.
+- **Actuator e painel sem bloqueio por tentativas nem limite de taxa:** a credencial técnica do Actuator e o login do painel do Spring Boot Admin aceitam tentativas ilimitadas. O painel fica só em `127.0.0.1`; a porta da API (e, com ela, o `/actuator`) fica em todas as interfaces.
+- **Actuator e painel sem TLS:** a credencial técnica (HTTP Basic) e o login do painel trafegam em HTTP puro; fora do ambiente local, use um proxy com HTTPS.
+- **Um único usuário no painel do Admin**, definido por variáveis de ambiente, sem perfis e sem integração com as contas da API.
+- **Sem meta do JaCoCo no `admin-server`:** ele só tem configuração (segurança e registro da API), sem regra de negócio; os testes de login, CSRF e subida rodam no `verify` do Admin, mas sem meta de cobertura.
+- **Spring Boot Admin 3.5.11 e Spring Cloud 2025.0.3 na mesma janela de suporte do Boot 3.5:** a linha 2025.0 do Spring Cloud já aparece como fora de suporte na página oficial (continua compatível com o Boot 3.5). Migrar para o Boot 4.x exige migrar também o Admin (linha 4.x) e o Spring Cloud.
 - **Usuário do banco:** a aplicação se conecta com o usuário criado pela imagem do PostgreSQL (`POSTGRES_USER`), que é superusuário. Um usuário dedicado, com privilégios mínimos, não foi feito (mudaria a inicialização do banco e exigiria recriar os volumes).
 - **Tamanho do corpo da requisição:** não há limite próprio configurado além dos padrões do servidor embutido.
 - **Caracteres invisíveis no nome:** caracteres de formatação (`\p{Cf}`) e os separadores U+2028/U+2029 são aceitos no `name`, e o banco não tem `CHECK` para o nome (os caracteres de controle continuam recusados).

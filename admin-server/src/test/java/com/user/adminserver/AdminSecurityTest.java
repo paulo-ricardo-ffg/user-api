@@ -11,12 +11,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -34,6 +36,8 @@ import org.springframework.test.web.servlet.MvcResult;
 class AdminSecurityTest {
 
     private static final String LOGIN_URL = "http://localhost/login";
+
+    private static final String XSRF_COOKIE = "XSRF-TOKEN";
 
     @Autowired
     private MockMvc mvc;
@@ -152,6 +156,62 @@ class AdminSecurityTest {
         mvc.perform(get("/applications").session(session).accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk())
             .andExpect(authenticated().withUsername(TestCredentials.PANEL_USERNAME));
+    }
+
+    /**
+     * Fluxo real do painel, sem {@code with(csrf())}: o token vem só do cookie {@code XSRF-TOKEN}, como faz a UI do
+     * SBA (lê {@code document.cookie} e envia {@code X-XSRF-TOKEN}). O login apaga o cookie; o {@code GET /} seguinte
+     * precisa reemiti-lo, senão o logout do painel recebe 403 (R006-07 CA-04).
+     *
+     * <p>Contexto novo antes do método: o {@code csrf()} do spring-security-test, usado pelos outros testes, troca o
+     * repositório do {@code CsrfFilter} compartilhado por um em sessão, e aí o cookie nunca seria emitido.
+     */
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
+    void logoutWorksWithTokenReadFromCookie() throws Exception {
+        MvcResult loginPage = mvc.perform(get("/login").accept(MediaType.TEXT_HTML))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie loginCookie = loginPage.getResponse().getCookie(XSRF_COOKIE);
+        assertThat(loginCookie).as("cookie XSRF-TOKEN na página de login").isNotNull();
+        assertThat(loginCookie.getValue()).isNotBlank();
+
+        MvcResult loggedIn = mvc.perform(post("/login")
+                .cookie(loginCookie)
+                .param("username", TestCredentials.PANEL_USERNAME)
+                .param("password", TestCredentials.PANEL_PASSWORD)
+                .param("_csrf", loginCookie.getValue()))
+            .andExpect(status().isFound())
+            .andExpect(redirectedUrl("/"))
+            .andExpect(authenticated().withUsername(TestCredentials.PANEL_USERNAME))
+            .andReturn();
+        MockHttpSession session = (MockHttpSession) loggedIn.getRequest().getSession(false);
+        assertThat(session).isNotNull();
+        // O login apaga o cookie (Max-Age=0); o navegador deixa de enviá-lo.
+        Cookie cleared = loggedIn.getResponse().getCookie(XSRF_COOKIE);
+        assertThat(cleared).isNotNull();
+        assertThat(cleared.getMaxAge()).isZero();
+
+        MvcResult panel = mvc.perform(get("/").session(session).accept(MediaType.TEXT_HTML))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie panelCookie = panel.getResponse().getCookie(XSRF_COOKIE);
+        assertThat(panelCookie).as("cookie XSRF-TOKEN reemitido no GET / depois do login").isNotNull();
+        assertThat(panelCookie.getValue()).isNotBlank();
+        assertThat(panelCookie.getMaxAge()).isNotZero();
+
+        mvc.perform(post("/logout")
+                .session(session)
+                .cookie(panelCookie)
+                .header("X-XSRF-TOKEN", panelCookie.getValue()))
+            .andExpect(status().isFound())
+            .andExpect(redirectedUrl("/login?logout"))
+            .andExpect(unauthenticated());
+
+        mvc.perform(get("/").session(session).accept(MediaType.TEXT_HTML))
+            .andExpect(status().isFound())
+            .andExpect(redirectedUrl(LOGIN_URL))
+            .andExpect(unauthenticated());
     }
 
     /** Faz o login com a credencial fictícia (com CSRF) e devolve a sessão autenticada. */

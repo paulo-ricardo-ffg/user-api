@@ -631,3 +631,17 @@ Cobertura: as classes novas da API (`ActuatorSecurityConfiguration`, `ActuatorSe
 - **Aviso `Cannot find template location: classpath:/templates/` (Thymeleaf do SBA):** inofensivo, mantido.
 - **Log do `StatusUpdater`:** com a instância fora do ar, ele registra em INFO a instância com URL e metadados, sem cabeçalhos nem credencial (provado por `AdminStartupTest`).
 - **Efeito do `SameSite=Strict` no cookie real:** fica para a T17, porque o MockMvc não aplica o atributo do Tomcat.
+
+## Ajustes da execução real (lote 3, 01/12/2026)
+- **Logout do painel com 403 (viola o R006-07 CA-04).**
+  - Causa: o `CookieCsrfTokenRepository` apaga o `XSRF-TOKEN` no login. Como o token do Spring Security 6 é carregado sob demanda e o `GET /` do painel não o carrega, o cookie não volta. A UI do SBA lê o token de `document.cookie` e envia vazio.
+  - O `AdminSecurityTest#logoutRequiresLoginAgain` não pegou o problema porque usa `with(csrf())`.
+  - **Decisão do usuário em 01/12/2026 (opção A):** a cadeia do Admin passa a carregar o token CSRF em toda requisição, o que reemite o cookie `XSRF-TOKEN`. A forma é o padrão para SPA da documentação do Spring Security 6.5: `csrf.spa()`, se existir na versão em uso, ou um filtro que chama `CsrfToken#getToken()`, conferido na documentação ou no JAR.
+  - O CSRF continua ativo em tudo, inclusive login e logout. Nenhum caminho passa a ser ignorado.
+  - Teste novo escrito antes da correção: o fluxo real de cookies, sem `with(csrf())`. Login → `GET /` → ler o `XSRF-TOKEN` do cookie → `POST /logout` com `X-XSRF-TOKEN` → redirecionamento ao login.
+  - **Implementado:**
+    - O `csrf.spa()` **não existe** no Spring Security 6.5.11 (`javap` de `CsrfConfigurer`). Por isso foi usado o filtro interno `AdminSecurityConfiguration.CsrfCookieFilter` (`OncePerRequestFilter`, depois do `CsrfFilter`), que chama `CsrfToken#getToken()`.
+    - O `CsrfTokenRequestAttributeHandler` foi mantido.
+    - Teste: `AdminSecurityTest#logoutWorksWithTokenReadFromCookie`. Antes da correção, falhava com "cookie XSRF-TOKEN reemitido no GET / depois do login: expecting actual not to be null".
+    - O método tem `@DirtiesContext(BEFORE_METHOD)`, porque o `csrf()` do `spring-security-test` usado pelos outros testes troca o repositório do `CsrfFilter` compartilhado. É também por isso que `#logoutRequiresLoginAgain` não pegava o defeito.
+- **Banco parado:** o painel mostra `OFFLINE`, não `DOWN`. O SBA desiste em 9 s, e a API leva cerca de 30 s (espera de conexão do pool) para responder 503. O R006-08 CA-05 admite "estado equivalente". A volta a `UP` foi provada (6 a 18 s). Sem mudança de configuração (decisão do orquestrador).

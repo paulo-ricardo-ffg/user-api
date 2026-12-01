@@ -52,3 +52,31 @@ jobs:
             target/site/
           if-no-files-found: warn
           retention-days: 14
+
+  # Spring Boot Admin (spec 006, R006-10; Dúvida 6 = A): job separado, em paralelo ao da API.
+  # Sem meta do JaCoCo no admin-server (Dúvida 9 = A). Sem segredos: os testes usam credenciais fictícias no código.
+  admin-server:
+    name: Admin server (verify e imagem)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Java 21 (Temurin) com cache do Maven
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify do admin-server (compilação e testes)
+        run: ./mvnw -B -ntp -f admin-server/pom.xml verify
+      - name: Imagem Docker do admin-server (somente build, sem push)
+        run: docker build --file admin-server/Dockerfile --tag user-api-admin:ci .
+      - name: Relatórios de teste do admin-server
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: relatorios-admin-server
+          path: admin-server/target/surefire-reports/
+          if-no-files-found: warn
+          retention-days: 14

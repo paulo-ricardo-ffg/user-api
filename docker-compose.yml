@@ -1,4 +1,4 @@
-# Aplicação + PostgreSQL (R001-15). Variáveis vêm do .env (modelo em .env.example).
+# Aplicação + PostgreSQL (R001-15) + Spring Boot Admin (spec 006). Variáveis vêm do .env (modelo em .env.example).
 # Interpolação: https://docs.docker.com/reference/compose-file/interpolation/
 services:
   db:
@@ -37,10 +37,32 @@ services:
       APP_SECURITY_JWT_ISSUER: ${APP_SECURITY_JWT_ISSUER:-user-api}
       # Só é exigida pela aplicação enquanto não existir ADMIN no banco (R002-21).
       APP_SECURITY_ADMIN_INITIAL_PASSWORD: ${APP_SECURITY_ADMIN_INITIAL_PASSWORD:-}
+      # Credencial técnica do Actuator (spec 006): a mesma que o admin usa para consultar a API. Sem valor padrão.
+      APP_SECURITY_ACTUATOR_USERNAME: ${APP_SECURITY_ACTUATOR_USERNAME:?defina APP_SECURITY_ACTUATOR_USERNAME no .env}
+      APP_SECURITY_ACTUATOR_PASSWORD: ${APP_SECURITY_ACTUATOR_PASSWORD:?defina APP_SECURITY_ACTUATOR_PASSWORD no .env}
     ports:
       # Todas as interfaces do host (R003-20): com a autorização por cargo e departamento da spec 003, a
       # restrição a 127.0.0.1 (R001-15 CA-04, spec 002) deixou de ser necessária. O banco continua só local.
       - "${APP_PORT:-8080}:8080"
+
+  # Spring Boot Admin (spec 006): painel de monitoramento com login próprio; registra a API de forma estática.
+  admin:
+    build:
+      # Contexto na raiz (wrapper único); exclusões em admin-server/Dockerfile.dockerignore.
+      context: .
+      dockerfile: admin-server/Dockerfile
+    depends_on:
+      # Só a ordem de criação: o painel tolera a API ainda subindo (mostra fora do ar e atualiza).
+      - app
+    environment:
+      USER_API_URL: http://app:8080
+      ADMIN_SERVER_USERNAME: ${ADMIN_SERVER_USERNAME:?defina ADMIN_SERVER_USERNAME no .env}
+      ADMIN_SERVER_PASSWORD: ${ADMIN_SERVER_PASSWORD:?defina ADMIN_SERVER_PASSWORD no .env}
+      APP_SECURITY_ACTUATOR_USERNAME: ${APP_SECURITY_ACTUATOR_USERNAME:?defina APP_SECURITY_ACTUATOR_USERNAME no .env}
+      APP_SECURITY_ACTUATOR_PASSWORD: ${APP_SECURITY_ACTUATOR_PASSWORD:?defina APP_SECURITY_ACTUATOR_PASSWORD no .env}
+    ports:
+      # Só na interface local do host (Dúvida 5 = A): o painel mostra dados operacionais.
+      - "127.0.0.1:${ADMIN_PORT:-8081}:8080"
 
 volumes:
   db-data:

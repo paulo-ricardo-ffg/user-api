@@ -29,8 +29,9 @@
     ambiente da sessão (valores fictícios). Não lê nem cria o arquivo .env.
 
     Segredos da autenticação: o script gera a cada execução, só em memória, uma chave RSA de 3072 bits
-    (CNG efêmera, nenhum arquivo é gravado) e senhas aleatórias para o ADMIN. Nenhum desses valores é
-    impresso. Eles são passados ao Compose por variáveis de ambiente do processo e, no fim, as
+    (CNG efêmera, nenhum arquivo é gravado), senhas aleatórias para o ADMIN e, por exigência do Compose
+    (spec 006), a credencial técnica do Actuator e o login do painel do Spring Boot Admin (o serviço admin
+    também sobe; a fumaça não o verifica). Nenhum desses valores é impresso. Eles são passados ao Compose por variáveis de ambiente do processo e, no fim, as
     variáveis voltam aos valores anteriores à execução.
 
     Exige um ambiente do zero: se o volume "<projeto>_db-data" já existir, o script para sem
@@ -68,6 +69,7 @@ if ([string]::IsNullOrWhiteSpace($env:POSTGRES_DB)) { $env:POSTGRES_DB = 'user_a
 if ([string]::IsNullOrWhiteSpace($env:APP_EMPLOYEE_EMAIL_DOMAIN)) { $env:APP_EMPLOYEE_EMAIL_DOMAIN = 'itau-unibanco.com.br' }
 if ([string]::IsNullOrWhiteSpace($env:APP_PORT)) { $env:APP_PORT = '8080' }
 if ([string]::IsNullOrWhiteSpace($env:DB_HOST_PORT)) { $env:DB_HOST_PORT = '5432' }
+if ([string]::IsNullOrWhiteSpace($env:ADMIN_PORT)) { $env:ADMIN_PORT = '8081' }
 
 $Domain = $env:APP_EMPLOYEE_EMAIL_DOMAIN
 $BaseUrl = "http://localhost:$($env:APP_PORT)"
@@ -346,6 +348,12 @@ function New-EmployeeSession {
 $previousJwtKey = $env:APP_SECURITY_JWT_PRIVATE_KEY
 $previousAdminPassword = $env:APP_SECURITY_ADMIN_INITIAL_PASSWORD
 $previousIssuer = $env:APP_SECURITY_JWT_ISSUER
+# Spec 006 (Dúvida D4 = A): o Compose exige as credenciais do Actuator e do painel do Admin (:?). O script as define
+# só em memória, com valores fictícios desta execução, e as restaura no fim; nenhuma verificação nova.
+$previousActuatorUser = $env:APP_SECURITY_ACTUATOR_USERNAME
+$previousActuatorSecret = $env:APP_SECURITY_ACTUATOR_PASSWORD
+$previousAdminUiUser = $env:ADMIN_SERVER_USERNAME
+$previousAdminUiSecret = $env:ADMIN_SERVER_PASSWORD
 
 $jwtKey = New-EphemeralRsaPkcs8Base64 -Bits 3072
 $initialPassword = New-RandomSecret -Length 24
@@ -359,6 +367,14 @@ $script:Secrets.Add($wrongPassword)
 $env:APP_SECURITY_JWT_PRIVATE_KEY = $jwtKey.Base64
 $env:APP_SECURITY_ADMIN_INITIAL_PASSWORD = $initialPassword
 $env:APP_SECURITY_JWT_ISSUER = 'user-api'
+$actuatorSecret = New-RandomSecret -Length 24
+$adminUiSecret = New-RandomSecret -Length 24
+$script:Secrets.Add($actuatorSecret)
+$script:Secrets.Add($adminUiSecret)
+$env:APP_SECURITY_ACTUATOR_USERNAME = 'smoke-actuator'
+$env:APP_SECURITY_ACTUATOR_PASSWORD = $actuatorSecret
+$env:ADMIN_SERVER_USERNAME = 'smoke-painel'
+$env:ADMIN_SERVER_PASSWORD = $adminUiSecret
 
 # ---------------------------------------------------------------- execução
 $exitCode = 0
@@ -412,11 +428,12 @@ try {
     # ---- 2. Flyway e schema
     Write-Section '2. Logs de subida: Flyway e validação do schema (R001-13 CA-01, R002-04 CA-03)'
     $startupLog = (Invoke-Compose -Arguments @('logs', '--no-color', 'app')) -join "`n"
-    $flywayLine = ([regex]::Match($startupLog, '[^\n]*Migrating schema[^\n]*"4 - [^\n]*')).Value
-    $allVersions = ($startupLog -match 'Migrating schema "public" to version "1 - create departments and employees"') -and ($startupLog -match 'Migrating schema "public" to version "2 - create accounts and sessions"') -and ($startupLog -match 'Migrating schema "public" to version "3 - fix accounts employee link check"') -and ($startupLog -match 'Migrating schema "public" to version "4 - add password reset revocation reason"')
-    Write-Check '2.' 'Flyway migra o schema para V1, V2, V3 e V4' $allVersions $flywayLine.Trim()
+    # V5 (auditoria) veio com a spec 004; a contagem esperada acompanha as migrations versionadas.
+    $flywayLine = ([regex]::Match($startupLog, '[^\n]*Migrating schema[^\n]*"5 - [^\n]*')).Value
+    $allVersions = ($startupLog -match 'Migrating schema "public" to version "1 - create departments and employees"') -and ($startupLog -match 'Migrating schema "public" to version "2 - create accounts and sessions"') -and ($startupLog -match 'Migrating schema "public" to version "3 - fix accounts employee link check"') -and ($startupLog -match 'Migrating schema "public" to version "4 - add password reset revocation reason"') -and ($startupLog -match 'Migrating schema "public" to version "5 - create audit records"')
+    Write-Check '2.' 'Flyway migra o schema para V1, V2, V3, V4 e V5' $allVersions $flywayLine.Trim()
     $appliedLine = ([regex]::Match($startupLog, '[^\n]*Successfully applied[^\n]*')).Value
-    Write-Check '2.' 'Flyway aplicou exatamente 4 migrations' ($startupLog -match 'Successfully applied 4 migrations') $appliedLine.Trim()
+    Write-Check '2.' 'Flyway aplicou exatamente 5 migrations' ($startupLog -match 'Successfully applied 5 migrations') $appliedLine.Trim()
     $schemaErrors = [regex]::Matches($startupLog, '[^\n]*(Schema-validation|SchemaManagementException|FlywayException|Migration .* failed)[^\n]*')
     Write-Check '2.' 'nenhum erro de schema/validação nos logs' ($schemaErrors.Count -eq 0) "ocorrências: $($schemaErrors.Count)"
     $errorLines = [regex]::Matches($startupLog, '[^\n]*\sERROR\s[^\n]*')
@@ -1037,14 +1054,19 @@ try {
     if ($KeepRunning -and $composeStarted) {
         Write-Host ''
         Write-Host '-KeepRunning: o ambiente continua no ar. As senhas do ADMIN desta execução não são exibidas;'
-        Write-Host 'para parar, use docker compose -p <projeto> down (com as mesmas variáveis definidas, por causa do :? da chave).'
+        Write-Host 'para parar, use docker compose -p <projeto> down (com as mesmas variáveis definidas, por causa do :? da chave e das credenciais da spec 006).'
     }
     # Restaura as variáveis da sessão: nenhum segredo desta execução fica no ambiente de quem chamou.
     $env:APP_SECURITY_JWT_PRIVATE_KEY = $previousJwtKey
     $env:APP_SECURITY_ADMIN_INITIAL_PASSWORD = $previousAdminPassword
     $env:APP_SECURITY_JWT_ISSUER = $previousIssuer
+    $env:APP_SECURITY_ACTUATOR_USERNAME = $previousActuatorUser
+    $env:APP_SECURITY_ACTUATOR_PASSWORD = $previousActuatorSecret
+    $env:ADMIN_SERVER_USERNAME = $previousAdminUiUser
+    $env:ADMIN_SERVER_PASSWORD = $previousAdminUiSecret
     $script:Secrets.Clear()
     $initialPassword = $null; $newPassword = $null; $wrongPassword = $null; $jwtKey = $null; $script:Auth = $null
+    $actuatorSecret = $null; $adminUiSecret = $null
     Write-Host ''
     Write-Host '=== Resumo ==='
     Write-Host "OK: $($script:Ok)"

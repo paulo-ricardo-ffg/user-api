@@ -1,6 +1,11 @@
 package com.user.adminserver;
 
 import de.codecentric.boot.admin.server.config.AdminServerProperties;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -12,7 +17,10 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Segurança do painel (spec 006, R006-07 e R006-11), baseada no exemplo oficial do Spring Boot Admin para servlet.
@@ -22,7 +30,8 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
  *       ({@code /assets/**}, {@code /variables.css}) e a própria {@code /login}.</li>
  *   <li>CSRF ativo em todas as rotas, inclusive login e logout. O painel (Vue) lê o cookie {@code XSRF-TOKEN} e
  *       devolve o cabeçalho {@code X-XSRF-TOKEN}; por isso o cookie sem {@code HttpOnly} e o
- *       {@link CsrfTokenRequestAttributeHandler} (o padrão com XOR não aceita o valor lido do cookie). Diferente do
+ *       {@link CsrfTokenRequestAttributeHandler} (o padrão com XOR não aceita o valor lido do cookie); o
+ *       {@link CsrfCookieFilter} garante que o cookie seja emitido em toda resposta. Diferente do
  *       exemplo oficial, nada é ignorado: não há clientes que se registram nem Actuator no Admin.</li>
  *   <li>Sem {@code httpBasic} e sem {@code rememberMe}.</li>
  *   <li>Um único usuário em memória, com a senha em BCrypt. Por existir um {@link UserDetailsService}, o Boot não
@@ -50,8 +59,29 @@ public class AdminSecurityConfiguration {
             .logout(l -> l.logoutUrl(admin.path("/logout")))
             .csrf(c -> c
                 .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-                .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()));
+                .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
+            .addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class);
         return http.build();
+    }
+
+    /**
+     * Carrega o token CSRF em toda requisição, para que o {@link CookieCsrfTokenRepository} grave o cookie
+     * {@code XSRF-TOKEN} (padrão para SPA da documentação do Spring Security 6.5; o {@code csrf.spa()} só existe a
+     * partir do 7.0). Sem isso, o cookie apagado no login não volta no {@code GET /} do painel, porque o token é
+     * diferido, e o logout pela UI recebe 403 (R006-07 CA-04). Não relaxa nenhuma verificação: só faz o token existir.
+     */
+    static final class CsrfCookieFilter extends OncePerRequestFilter {
+
+        @Override
+        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+                FilterChain filterChain) throws ServletException, IOException {
+            CsrfToken csrfToken = (CsrfToken) request.getAttribute(CsrfToken.class.getName());
+            if (csrfToken != null) {
+                // Ler o valor dispara o carregamento diferido e a gravação do cookie.
+                csrfToken.getToken();
+            }
+            filterChain.doFilter(request, response);
+        }
     }
 
     @Bean
