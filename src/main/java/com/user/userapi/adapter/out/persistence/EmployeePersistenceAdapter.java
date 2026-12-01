@@ -21,10 +21,13 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * {@link EmployeeRepository} implementado com Spring Data JPA. Cada chamada roda na transação do próprio
- * repositório; a consistência depende das constraints do banco e da coluna {@code @Version}.
+ * repositório (ou entra na transação aberta pelo {@code TransactionRunner}); a consistência depende das constraints
+ * do banco e da coluna {@code @Version}. A exceção é {@link #findByIdForUpdate}, que exige transação já aberta.
  */
 @Component
 public class EmployeePersistenceAdapter implements EmployeeRepository {
@@ -60,6 +63,13 @@ public class EmployeePersistenceAdapter implements EmployeeRepository {
     @Override
     public Optional<Employee> findById(EmployeeId id) {
         return repository.findById(id.value()).map(mapper::toDomain);
+    }
+
+    /** O lock de linha só faz sentido até o fim de uma transação maior; fora dela, falha (MANDATORY). */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Employee> findByIdForUpdate(EmployeeId id) {
+        return repository.findByIdForUpdate(id.value()).map(mapper::toDomain);
     }
 
     @Override

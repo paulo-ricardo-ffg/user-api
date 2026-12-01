@@ -102,8 +102,9 @@ class ResetEmployeePasswordServiceTest {
         lenient().when(passwordHasher.hash(TEMPORARY.value())).thenReturn(TEMPORARY_HASH);
     }
 
+    /** O serviço lê o alvo com lock de linha (design 003, "Trava do alvo na redefinição"). */
     private Employee stored(Employee employee) {
-        when(employeeRepository.findById(employee.id())).thenReturn(Optional.of(employee));
+        when(employeeRepository.findByIdForUpdate(employee.id())).thenReturn(Optional.of(employee));
         return employee;
     }
 
@@ -182,7 +183,7 @@ class ResetEmployeePasswordServiceTest {
     // R003-13 CA-05: não visível, inativo, inexistente, formato inválido ou funcional do ADMIN -> 404
     @Test
     void inactiveOrInvisibleIsNotFound() {
-        when(employeeRepository.findById(any())).thenReturn(Optional.empty());
+        when(employeeRepository.findByIdForUpdate(any())).thenReturn(Optional.empty());
         stored(active("100000003", Role.TEAM_MEMBER, ARQUITETURA));
         stored(inactive("100000002", Role.TEAM_MEMBER, TECNOLOGIA));
 
@@ -258,12 +259,51 @@ class ResetEmployeePasswordServiceTest {
 
         InOrder order = inOrder(employeeRepository, accountRepository, temporaryPasswordGenerator, passwordHasher,
             sessionRepository);
-        order.verify(employeeRepository).findById(target.id());
+        order.verify(employeeRepository).findByIdForUpdate(target.id());
         order.verify(accountRepository).findByIdForUpdate(target.id());
         order.verify(temporaryPasswordGenerator).generate();
         order.verify(passwordHasher).hash(TEMPORARY.value());
         order.verify(accountRepository).update(any());
         order.verify(sessionRepository).revokeAllActiveByAccount(target.id(), RevocationReason.PASSWORD_RESET, NOW);
+    }
+
+    // Design 003, "Trava do alvo na redefinição" (revisão de segurança A1): o alvo é lido com lock de linha, dentro
+    // da transação, antes da política; a leitura sem trava não é usada (um PATCH ou DELETE concorrente espera o commit)
+    @Test
+    void readsTargetWithLockInsideTransaction() {
+        Employee target = active("100000002", Role.TEAM_MEMBER, TECNOLOGIA);
+        when(employeeRepository.findByIdForUpdate(target.id())).thenAnswer(invocation -> {
+            transactionRunner.record("employee.findByIdForUpdate");
+            return Optional.of(target);
+        });
+        Account account = Account.restore(target.id(), AccountType.EMPLOYEE, OLD_HASH, false, 0, null, CREATED,
+            CREATED);
+        when(accountRepository.findByIdForUpdate(target.id())).thenAnswer(invocation -> {
+            transactionRunner.record("account.findByIdForUpdate");
+            return Optional.of(account);
+        });
+        recordWrites();
+
+        service.resetPassword(COORD_T, "100000002");
+
+        assertThat(transactionRunner.events()).containsExactly("begin", "employee.findByIdForUpdate@tx",
+            "account.findByIdForUpdate@tx", "account.update@tx", "sessions.revokeAll@tx", "commit");
+        verify(employeeRepository, never()).findById(any());
+        verify(employeeRepository, never()).update(any());
+    }
+
+    // Design 003: a política decide sobre o registro travado; alvo travado fora do alcance -> 403, nada gravado
+    @Test
+    void policyDecidesOnLockedTarget() {
+        Employee promoted = active("100000002", Role.MANAGER, TECNOLOGIA);
+        when(employeeRepository.findByIdForUpdate(promoted.id())).thenReturn(Optional.of(promoted));
+
+        assertThatThrownBy(() -> service.resetPassword(MGR_T, "100000002"))
+            .isExactlyInstanceOf(EmployeeOperationForbiddenException.class);
+        verify(employeeRepository, never()).findById(any());
+        verify(accountRepository, never()).findByIdForUpdate(any());
+        assertNothingWritten();
+        assertThat(transactionRunner.events()).containsExactly("begin", "rollback");
     }
 
     // ---- Spec 004: auditoria (R004-01 a R004-03, R004-06) ----

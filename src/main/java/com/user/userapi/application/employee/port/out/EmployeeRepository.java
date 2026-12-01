@@ -22,6 +22,14 @@ public interface EmployeeRepository {
     Optional<Employee> findById(EmployeeId id);
 
     /**
+     * Lê o funcionário com lock de linha ({@code PESSIMISTIC_WRITE}) até o fim da transação em curso; exige transação
+     * aberta. Usado quando a decisão da política depende de cargo, departamento ou situação e a operação não grava o
+     * funcionário (redefinição de senha, design 003, "Trava do alvo na redefinição"): um {@code PATCH} ou
+     * {@code DELETE} concorrente espera o commit em vez de mudar o alvo depois da decisão.
+     */
+    Optional<Employee> findByIdForUpdate(EmployeeId id);
+
+    /**
      * Insere um novo funcionário.
      *
      * @throws com.user.userapi.application.employee.EmployeeIdAlreadyExistsException se o id já estiver em uso

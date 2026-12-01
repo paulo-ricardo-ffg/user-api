@@ -12,11 +12,16 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationServiceException;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AuthenticationEntryPointFailureHandler;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
 
 /**
@@ -64,11 +69,33 @@ public class SecurityConfiguration {
                 .jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(converter))
                 .bearerTokenResolver(new PublicAuthRoutesBearerTokenResolver())
                 .authenticationEntryPoint(entryPoint)
-                .accessDeniedHandler(accessDeniedHandler))
+                .accessDeniedHandler(accessDeniedHandler)
+                .withObjectPostProcessor(failuresGoToEntryPoint(entryPoint)))
             .exceptionHandling(exceptions -> exceptions
                 .authenticationEntryPoint(entryPoint)
                 .accessDeniedHandler(accessDeniedHandler));
         return http.build();
+    }
+
+    /**
+     * Por padrão, o {@code BearerTokenAuthenticationFilter} relança {@link AuthenticationServiceException} em vez de
+     * chamar o entry point ({@code AuthenticationEntryPointFailureHandler}, {@code rethrowAuthenticationServiceException
+     * = true}), e a exceção escaparia da cadeia para o {@code /error} do Boot. Com o relançamento desligado, toda falha
+     * de autenticação passa pelo entry point: credencial vira 401 e falha de infraestrutura vira 500 em Problem Details
+     * (design 002, "Falha de infraestrutura").
+     */
+    private static ObjectPostProcessor<BearerTokenAuthenticationFilter> failuresGoToEntryPoint(
+        AuthenticationEntryPoint entryPoint) {
+        return new ObjectPostProcessor<>() {
+            @Override
+            public <O extends BearerTokenAuthenticationFilter> O postProcess(O filter) {
+                AuthenticationEntryPointFailureHandler failureHandler =
+                    new AuthenticationEntryPointFailureHandler(entryPoint);
+                failureHandler.setRethrowAuthenticationServiceException(false);
+                filter.setAuthenticationFailureHandler(failureHandler);
+                return filter;
+            }
+        };
     }
 
     /**

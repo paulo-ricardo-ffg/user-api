@@ -18,11 +18,17 @@ import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
 import com.user.userapi.domain.employee.EmployeeStatus;
 import com.user.userapi.domain.employee.Role;
+import com.user.userapi.support.PostgresLockProbe;
+import com.user.userapi.support.PostgresLockProbe.BlockedBackend;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -36,8 +42,12 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -556,5 +566,89 @@ class EmployeePersistenceAdapterIT {
         assertThat(stored.email().value()).isEqualTo("bruno@itau-unibanco.com.br");
         assertThat(stored.updatedAt()).isEqualTo(NOW);
         assertThat(stored.version()).isEqualTo(bruno.version());
+    }
+
+    // ---- Design 003, "Trava do alvo na redefinição" (revisão de segurança A1) ----
+
+    /** Limite só para o teste não travar se o lock não existir; o bloqueio é observado pelo pg_stat_activity. */
+    private static final Duration LOCK_TIMEOUT = Duration.ofSeconds(10);
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(LOCK_TIMEOUT.toSeconds(), TimeUnit.SECONDS)).as("latch liberado no prazo").isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    // A leitura travada segura a linha até o commit: uma atualização concorrente (PATCH/DELETE) espera
+    @Test
+    void findByIdForUpdateLocksRow() throws Exception {
+        adapter.saveNew(employee("123456789", "Ana Souza", "ana@itau-unibanco.com.br", "Tecnologia", Role.COORD));
+        EmployeeId id = EmployeeId.of("123456789");
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+        PostgresLockProbe lockProbe = new PostgresLockProbe(jdbcTemplate);
+        Queue<String> events = new ConcurrentLinkedQueue<>();
+        CountDownLatch firstLocked = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> first = executor.submit(() -> transactions.executeWithoutResult(status -> {
+                Employee locked = adapter.findByIdForUpdate(id).orElseThrow();
+                events.add("first:locked:" + locked.role());
+                firstLocked.countDown();
+                await(releaseFirst);
+                events.add("first:commit");
+            }));
+            await(firstLocked);
+
+            // Promoção concorrente (o cenário da revisão: o ADMIN promove o alvo durante a redefinição).
+            Future<?> second = executor.submit(() -> {
+                jdbcTemplate.update("UPDATE employees SET role = 'MANAGER' WHERE id = ?", id.value());
+                events.add("second:updated");
+            });
+
+            Optional<BlockedBackend> blocked = lockProbe.awaitBlocked(null, LOCK_TIMEOUT);
+            assertThat(blocked).as("a atualização concorrente fica parada no lock de linha").isPresent();
+            assertThat(blocked.get().query()).containsPattern("(?i)\\bupdate employees\\b");
+            assertThat(second).isNotDone();
+            assertThat(events).containsExactly("first:locked:COORD");
+
+            releaseFirst.countDown();
+            first.get(LOCK_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+            second.get(LOCK_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+
+            assertThat(events).containsExactly("first:locked:COORD", "first:commit", "second:updated");
+            assertThat(adapter.findById(id).orElseThrow().role()).isEqualTo(Role.MANAGER);
+        } finally {
+            releaseFirst.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    // O lock de linha só vale dentro de uma transação maior; fora dela, falha (MANDATORY), como na conta
+    @Test
+    void findByIdForUpdateRequiresTransaction() {
+        adapter.saveNew(employee("123456789", "Ana Souza", "ana@itau-unibanco.com.br", "Tecnologia", Role.COORD));
+
+        assertThatThrownBy(() -> adapter.findByIdForUpdate(EmployeeId.of("123456789")))
+            .isInstanceOf(IllegalTransactionStateException.class);
+    }
+
+    // Dentro da transação, inexistente devolve vazio
+    @Test
+    void findByIdForUpdateOfUnknownIsEmpty() {
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+
+        Optional<Employee> found = transactions.execute(status -> adapter.findByIdForUpdate(EmployeeId.of("987654321")));
+
+        assertThat(found).isEmpty();
     }
 }

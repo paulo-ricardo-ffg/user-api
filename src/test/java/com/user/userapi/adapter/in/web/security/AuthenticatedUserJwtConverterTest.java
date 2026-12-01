@@ -19,11 +19,14 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 
 /**
  * T16 (R002-14 CA-03, CA-04): o conversor usa só {@code sub} e {@code sid}; cargo e departamento vêm do banco.
@@ -118,6 +121,33 @@ class AuthenticatedUserJwtConverterTest {
 
         assertThatThrownBy(() -> converter.convert(withoutSession)).isInstanceOf(AuthenticationException.class);
         verify(loadAuthenticatedUser).load(SUBJECT, null);
+    }
+
+    // Design 002, "Falha de infraestrutura" (revisão de segurança S2/B1): banco fora ao carregar o usuário ->
+    // AuthenticationServiceException com texto genérico, sem a mensagem da causa (o entry point responde 500)
+    @Test
+    void infrastructureFailureBecomesAuthenticationServiceException() {
+        DataAccessResourceFailureException databaseDown =
+            new DataAccessResourceFailureException("conexao recusada para " + SUBJECT);
+        when(loadAuthenticatedUser.load(any(), any())).thenThrow(databaseDown);
+
+        assertThatThrownBy(() -> converter.convert(jwt().build()))
+            .isExactlyInstanceOf(AuthenticationServiceException.class)
+            .hasCause(databaseDown)
+            .satisfies(error -> assertThat(error.getMessage())
+                .isEqualTo(AuthenticatedUserJwtConverter.INFRASTRUCTURE_FAILURE_MESSAGE)
+                .doesNotContain("conexao recusada")
+                .doesNotContain(SUBJECT)
+                .doesNotContain("token-ficticio"));
+    }
+
+    // Uma exceção de autenticação do caso de uso não é reembrulhada: continua sendo falha de credencial (401)
+    @Test
+    void authenticationExceptionFromUseCaseIsNotWrapped() {
+        InvalidBearerTokenException invalid = new InvalidBearerTokenException("Sessao invalida.");
+        when(loadAuthenticatedUser.load(any(), any())).thenThrow(invalid);
+
+        assertThatThrownBy(() -> converter.convert(jwt().build())).isSameAs(invalid);
     }
 
     // A autenticação não pode ser promovida depois de criada

@@ -28,7 +28,7 @@ import java.util.Objects;
 /**
  * Redefinição da senha de outra pessoa (R003-13), numa transação.
  * <p>
- * Ordem: carregar (404 se ausente ou inativo) → política (404 se não visível; 403 se vê e não gerencia, inclusive si
+ * Ordem: carregar o alvo travado ({@code FOR UPDATE}; 404 se ausente ou inativo) → política (404 se não visível; 403 se vê e não gerencia, inclusive si
  * mesmo) → conta travada ({@code FOR UPDATE}; ausente → {@link EmployeeAccountMissingException}, nada gravado) →
  * senha temporária e hash, só depois da autorização → troca obrigatória, contagem e bloqueio zerados (Dúvida 6) →
  * revoga todas as sessões do alvo com {@code PASSWORD_RESET}. O alvo nunca é o ator, então as sessões de quem
@@ -71,7 +71,10 @@ public class ResetEmployeePasswordService implements ResetEmployeePasswordUseCas
         EmployeeId employeeId = EmployeeId.of(id);
 
         return transactionRunner.inTransaction(() -> {
-            Employee employee = employeeRepository.findById(employeeId)
+            // Leitura com lock de linha: a redefinição não grava o funcionário, então a versão otimista não pegaria
+            // um PATCH (cargo, departamento) ou DELETE concorrente; eles esperam o commit e a política decide sobre
+            // o registro travado (design 003, "Trava do alvo na redefinição").
+            Employee employee = employeeRepository.findByIdForUpdate(employeeId)
                 .filter(Employee::isActive)
                 .orElseThrow(EmployeeNotFoundException::new);
             AccessDecisions.enforce(EmployeeAccessPolicy.decidePasswordReset(actor.actor(), employee));

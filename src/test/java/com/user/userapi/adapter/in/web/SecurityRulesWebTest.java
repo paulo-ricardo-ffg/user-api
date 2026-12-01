@@ -13,6 +13,7 @@ import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -56,6 +57,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -439,6 +441,34 @@ class SecurityRulesWebTest {
         verify(updateEmployeeUseCase).update(eq(ADMIN), eq("123456789"), any());
         verify(reactivateEmployeeUseCase).reactivate(ADMIN, "123456789");
         verify(resetEmployeePasswordUseCase).resetPassword(ADMIN, "123456789");
+    }
+
+    // Design 002, "Falha de infraestrutura" (revisão de segurança S2/B1): Bearer válido, mas o banco está fora ao
+    // carregar o usuário -> 500 em Problem Details genérico, sem WWW-Authenticate, sem a causa e sem caso de uso
+    @Test
+    void infrastructureFailureDuringAuthenticationReturns500Problem() throws Exception {
+        when(loadAuthenticatedUser.load(anyString(), anyString()))
+            .thenThrow(new DataAccessResourceFailureException("conexao recusada: senha-ficticia-do-banco"));
+
+        for (MockHttpServletRequestBuilder request : Stream.concat(employeeRoutes(), newEmployeeRoutes()).toList()) {
+            ResultActions result = mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, validBearer()));
+            expectProblem(result, 500);
+            result.andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE))
+                .andExpect(jsonPath("$.type").value("about:blank"))
+                .andExpect(jsonPath("$.title").value("Erro interno"))
+                .andExpect(jsonPath("$.detail").value("Erro interno. Tente novamente mais tarde."))
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(content().string(not(containsString("conexao recusada"))))
+                .andExpect(content().string(not(containsString("senha-ficticia"))))
+                .andExpect(content().string(not(containsString("DataAccess"))));
+            expectNoSecurityInternals(result);
+        }
+        verifyNoEmployeeUseCaseCalled();
+
+        // Com o banco de volta, a falha de credencial continua 401 (não vira 500). doReturn: o when() chamaria o
+        // dublê, que ainda lança a exceção.
+        doReturn(Optional.empty()).when(loadAuthenticatedUser).load(anyString(), anyString());
+        expectUnauthorized(mockMvc.perform(get("/employees").header(HttpHeaders.AUTHORIZATION, validBearer())));
     }
 
     // Dúvida 1 = A: rota inexistente sem token -> 401 (com token válido, o 404 do UnknownRouteTest)
