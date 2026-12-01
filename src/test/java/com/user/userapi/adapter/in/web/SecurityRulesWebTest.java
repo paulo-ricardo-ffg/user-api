@@ -12,11 +12,13 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -24,9 +26,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.user.userapi.application.account.AuthenticatedUser;
+import com.user.userapi.application.account.TemporaryPassword;
+import com.user.userapi.application.employee.EmployeeWithTemporaryPassword;
+import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.application.account.port.in.LoadAuthenticatedUserUseCase;
 import com.user.userapi.application.employee.PageResult;
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.GetEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ReactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ResetEmployeePasswordUseCase;
+import com.user.userapi.application.employee.port.in.UpdateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
 import com.user.userapi.application.employee.port.in.ListEmployeesUseCase;
 import com.user.userapi.application.employee.port.in.RegisterEmployeeUseCase;
@@ -112,6 +121,18 @@ class SecurityRulesWebTest {
     private DeactivateEmployeeUseCase deactivateEmployeeUseCase;
 
     @MockitoBean
+    private GetEmployeeUseCase getEmployeeUseCase;
+
+    @MockitoBean
+    private UpdateEmployeeUseCase updateEmployeeUseCase;
+
+    @MockitoBean
+    private ReactivateEmployeeUseCase reactivateEmployeeUseCase;
+
+    @MockitoBean
+    private ResetEmployeePasswordUseCase resetEmployeePasswordUseCase;
+
+    @MockitoBean
     private DepartmentQuery departmentQuery;
 
     /**
@@ -170,7 +191,8 @@ class SecurityRulesWebTest {
     }
 
     private void verifyNoEmployeeUseCaseCalled() {
-        verifyNoInteractions(registerEmployeeUseCase, listEmployeesUseCase, deactivateEmployeeUseCase);
+        verifyNoInteractions(registerEmployeeUseCase, listEmployeesUseCase, deactivateEmployeeUseCase,
+            getEmployeeUseCase, updateEmployeeUseCase, reactivateEmployeeUseCase, resetEmployeePasswordUseCase);
     }
 
     // R002-22 CA-01: sem Authorization, as três rotas de funcionário respondem 401 em Problem Details
@@ -365,6 +387,58 @@ class SecurityRulesWebTest {
         }
         verifyNoEmployeeUseCaseCalled();
         verifyNoInteractions(loadAuthenticatedUser);
+    }
+
+    static Stream<MockHttpServletRequestBuilder> newEmployeeRoutes() {
+        return Stream.of(
+            get("/employees/{id}", "123456789"),
+            patch("/employees/{id}", "123456789").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\": \"Ana Souza Lima\"}"),
+            post("/employees/{id}/reactivate", "123456789"),
+            post("/employees/{id}/password-reset", "123456789"));
+    }
+
+    // T17 (spec 003), R002-19, R002-22 CA-01: as quatro rotas novas exigem autenticação válida (401 sem token) e
+    // PASSWORD_OK (403 da troca obrigatória); sem regra de cargo na cadeia, o token válido chega ao caso de uso
+    @Test
+    void newEmployeeRoutesRequireAuthenticationAndPasswordOk() throws Exception {
+        Employee target = WebTestSupport.activeEmployee("123456789", "Ana Souza", "ana.souza@itau-unibanco.com.br",
+            "Tecnologia", Role.TEAM_MEMBER);
+        EmployeeWithTemporaryPassword withPassword =
+            new EmployeeWithTemporaryPassword(target, new TemporaryPassword("TemporariaFicticia20"));
+        when(getEmployeeUseCase.get(any(), anyString())).thenReturn(target);
+        when(updateEmployeeUseCase.update(any(), anyString(), any())).thenReturn(target);
+        when(reactivateEmployeeUseCase.reactivate(any(), anyString())).thenReturn(withPassword);
+        when(resetEmployeePasswordUseCase.resetPassword(any(), anyString())).thenReturn(withPassword);
+
+        // Sem token: 401, sem ler sessão nem chamar caso de uso.
+        for (MockHttpServletRequestBuilder request : newEmployeeRoutes().toList()) {
+            expectUnauthorized(mockMvc.perform(request));
+        }
+        verifyNoInteractions(loadAuthenticatedUser);
+
+        // Token de sessão revogada: 401.
+        when(loadAuthenticatedUser.load(anyString(), anyString())).thenReturn(Optional.empty());
+        for (MockHttpServletRequestBuilder request : newEmployeeRoutes().toList()) {
+            expectUnauthorized(mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, validBearer())));
+        }
+
+        // Troca obrigatória pendente: 403 com o texto da troca.
+        when(loadAuthenticatedUser.load(anyString(), anyString())).thenReturn(Optional.of(EMPLOYEE_WITH_REQUIRED_CHANGE));
+        for (MockHttpServletRequestBuilder request : newEmployeeRoutes().toList()) {
+            expectPasswordChangeForbidden(mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, validBearer())));
+        }
+        verifyNoEmployeeUseCaseCalled();
+
+        // Token válido de conta sem troca obrigatória: a requisição chega ao caso de uso (200).
+        when(loadAuthenticatedUser.load(anyString(), anyString())).thenReturn(Optional.of(ADMIN));
+        for (MockHttpServletRequestBuilder request : newEmployeeRoutes().toList()) {
+            mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, validBearer())).andExpect(status().isOk());
+        }
+        verify(getEmployeeUseCase).get(ADMIN, "123456789");
+        verify(updateEmployeeUseCase).update(eq(ADMIN), eq("123456789"), any());
+        verify(reactivateEmployeeUseCase).reactivate(ADMIN, "123456789");
+        verify(resetEmployeePasswordUseCase).resetPassword(ADMIN, "123456789");
     }
 
     // Dúvida 1 = A: rota inexistente sem token -> 401 (com token válido, o 404 do UnknownRouteTest)

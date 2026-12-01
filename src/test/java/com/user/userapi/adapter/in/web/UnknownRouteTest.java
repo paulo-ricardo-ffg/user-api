@@ -6,10 +6,15 @@ import static org.hamcrest.Matchers.containsStringIgnoringCase;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.GetEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ReactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ResetEmployeePasswordUseCase;
+import com.user.userapi.application.employee.port.in.UpdateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
 import com.user.userapi.application.employee.port.in.ListEmployeesUseCase;
 import com.user.userapi.application.employee.port.in.RegisterEmployeeUseCase;
@@ -53,6 +58,18 @@ class UnknownRouteTest {
     private DeactivateEmployeeUseCase deactivateEmployeeUseCase;
 
     @MockitoBean
+    private GetEmployeeUseCase getEmployeeUseCase;
+
+    @MockitoBean
+    private UpdateEmployeeUseCase updateEmployeeUseCase;
+
+    @MockitoBean
+    private ReactivateEmployeeUseCase reactivateEmployeeUseCase;
+
+    @MockitoBean
+    private ResetEmployeePasswordUseCase resetEmployeePasswordUseCase;
+
+    @MockitoBean
     private DepartmentQuery departmentQuery;
 
     /** Nada das mensagens padrão do Spring em inglês no detail. */
@@ -74,19 +91,25 @@ class UnknownRouteTest {
         expectProblem(result, 404);
         result.andExpect(jsonPath("$.title").value(NOT_FOUND_TITLE));
         expectNoSpringDefaultText(result);
-        verifyNoInteractions(registerEmployeeUseCase, listEmployeesUseCase, deactivateEmployeeUseCase);
+        verifyNoInteractions(registerEmployeeUseCase, listEmployeesUseCase, deactivateEmployeeUseCase,
+            getEmployeeUseCase, updateEmployeeUseCase, reactivateEmployeeUseCase, resetEmployeePasswordUseCase);
     }
 
-    // R001-12 CA-03: GET /employees/{id} (para onde o Location aponta até a Fase 3) só aceita DELETE -> nosso 405
+    // R001-12 CA-03, R003-05 CA-04: desde a spec 003 o GET /employees/{id} existe; o nosso 405 passa a ser
+    // testado com PUT, que a rota não aceita. O Allow lista GET, PATCH e DELETE (e nunca PUT).
     @Test
-    void getOnDeleteOnlyRouteReturnsOurMethodNotAllowedProblem() throws Exception {
-        ResultActions result = mockMvc.perform(get("/employees/123456789"));
+    void putOnEmployeeRouteReturnsOurMethodNotAllowed() throws Exception {
+        ResultActions result = mockMvc.perform(put("/employees/123456789"));
 
         expectProblem(result, 405);
         result.andExpect(jsonPath("$.title").value(METHOD_NOT_ALLOWED_TITLE))
+            .andExpect(jsonPath("$.detail").value("O método PUT não é aceito nesta rota."))
+            .andExpect(header().string(HttpHeaders.ALLOW, containsString("GET")))
+            .andExpect(header().string(HttpHeaders.ALLOW, containsString("PATCH")))
             .andExpect(header().string(HttpHeaders.ALLOW, containsString("DELETE")))
-            .andExpect(header().string(HttpHeaders.ALLOW, not(containsString("GET"))));
+            .andExpect(header().string(HttpHeaders.ALLOW, not(containsString("PUT"))));
         expectNoSpringDefaultText(result);
-        verifyNoInteractions(registerEmployeeUseCase, listEmployeesUseCase, deactivateEmployeeUseCase);
+        verifyNoInteractions(registerEmployeeUseCase, listEmployeesUseCase, deactivateEmployeeUseCase,
+            getEmployeeUseCase, updateEmployeeUseCase, reactivateEmployeeUseCase, resetEmployeePasswordUseCase);
     }
 }

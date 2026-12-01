@@ -1,5 +1,7 @@
 package com.user.userapi.adapter.in.web;
 
+import com.fasterxml.jackson.databind.PropertyName;
+import com.fasterxml.jackson.databind.exc.InvalidNullException;
 import com.fasterxml.jackson.databind.exc.PropertyBindingException;
 import com.user.userapi.application.account.CurrentPasswordMismatchException;
 import com.user.userapi.application.account.InvalidCredentialsException;
@@ -59,6 +61,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     static final String NOT_ALLOWED_DETAIL = "A requisição contém campos não permitidos.";
     static final String NOT_ALLOWED_MESSAGE = "campo não permitido";
     static final String INVALID_VALUE_MESSAGE = "Valor inválido.";
+    static final String NULL_VALUE_MESSAGE = "O valor não pode ser nulo.";
+    static final String EMPTY_UPDATE_DETAIL = "Informe ao menos um dos campos: name, email, department ou role.";
     static final String NOT_FOUND_TITLE = "Recurso não encontrado";
     static final String NOT_FOUND_DETAIL = "Funcionário não encontrado.";
     static final String ROUTE_NOT_FOUND_DETAIL = "A rota solicitada não existe.";
@@ -140,11 +144,24 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex,
                                                                   HttpHeaders headers, HttpStatusCode status,
                                                                   WebRequest request) {
-        String property = unknownProperty(ex);
-        ProblemDetail problem = property == null
-            ? badRequest(UNREADABLE_DETAIL, null)
-            : badRequest(NOT_ALLOWED_DETAIL, List.of(new FieldViolation(property, NOT_ALLOWED_MESSAGE)));
+        ProblemDetail problem;
+        String nullField = explicitNullField(ex);
+        if (nullField != null) {
+            // null explícito num campo do PATCH (R003-08 CA-03): 400 no campo, como os demais erros de validação.
+            problem = badRequest(VALIDATION_DETAIL, List.of(new FieldViolation(nullField, NULL_VALUE_MESSAGE)));
+        } else {
+            String property = unknownProperty(ex);
+            problem = property == null
+                ? badRequest(UNREADABLE_DETAIL, null)
+                : badRequest(NOT_ALLOWED_DETAIL, List.of(new FieldViolation(property, NOT_ALLOWED_MESSAGE)));
+        }
         return handleExceptionInternal(ex, problem, headers, HttpStatus.BAD_REQUEST, request);
+    }
+
+    /** {@code PATCH {}}: 400 sem {@code errors} (R003-08 CA-04, Dúvida 3). */
+    @ExceptionHandler(EmptyUpdateRequestException.class)
+    ResponseEntity<ProblemDetail> handleEmptyUpdate(EmptyUpdateRequestException ex) {
+        return respond(badRequest(EMPTY_UPDATE_DETAIL, null));
     }
 
     // ---- 404 e 405: rota inexistente ou método não aceito (R001-12 CA-03) ----
@@ -305,6 +322,22 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     private static String messageOf(MessageSourceResolvable error) {
         String message = error.getDefaultMessage();
         return message == null || message.isBlank() ? INVALID_VALUE_MESSAGE : message;
+    }
+
+    /**
+     * Nome do campo que recebeu {@code null} explícito proibido por {@code @JsonSetter(nulls = Nulls.FAIL)}, ou
+     * {@code null}. Só o nome simples da propriedade (o mesmo que o cliente enviou) chega à resposta.
+     */
+    private static String explicitNullField(HttpMessageNotReadableException ex) {
+        Throwable cause = ex.getCause();
+        while (cause != null) {
+            if (cause instanceof InvalidNullException invalidNull) {
+                PropertyName name = invalidNull.getPropertyName();
+                return name == null || name.getSimpleName().isEmpty() ? null : name.getSimpleName();
+            }
+            cause = cause.getCause() == cause ? null : cause.getCause();
+        }
+        return null;
     }
 
     /** Nome da propriedade JSON desconhecida que tornou o corpo ilegível, ou {@code null}. */

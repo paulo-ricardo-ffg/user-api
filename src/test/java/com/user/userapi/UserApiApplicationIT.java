@@ -245,6 +245,8 @@ class UserApiApplicationIT {
 
         assertUnauthorizedProblem(anonymous.getForEntity("/inexistente", String.class));
         assertUnauthorizedProblem(anonymous.getForEntity("/employees/123456789", String.class));
+        // Desde a spec 003 o GET acima é rota existente; o método não aceito passa a ser o PUT (R003-05 CA-04).
+        assertUnauthorizedProblem(anonymous.exchange("/employees/123456789", HttpMethod.PUT, null, String.class));
     }
 
     // R002-21 CA-01 (T18): a subida criou o primeiro ADMIN, com hash BCrypt e troca obrigatória (detalhes na T22)
@@ -388,16 +390,19 @@ class UserApiApplicationIT {
         assertThat(body.get("detail").asText()).doesNotContainIgnoringCase("resource").doesNotContain("No ");
     }
 
-    // R001-12 CA-03: GET /employees/{id} (destino do Location até a Fase 3) só aceita DELETE -> nosso 405
+    // R001-12 CA-03, R003-05 CA-04: desde a spec 003 o GET /employees/{id} existe; o nosso 405 passa a ser
+    // testado com PUT, que a rota não aceita (Allow com GET, PATCH e DELETE)
     @Test
-    void getOnDeleteOnlyRouteReturnsOurMethodNotAllowedEndToEnd() throws Exception {
-        ResponseEntity<String> response = rest.getForEntity("/employees/123456789", String.class);
+    void putOnEmployeeRouteReturnsOurMethodNotAllowedEndToEnd() throws Exception {
+        ResponseEntity<String> response = rest.exchange("/employees/123456789", HttpMethod.PUT, null, String.class);
 
         assertProblem(response, HttpStatus.METHOD_NOT_ALLOWED);
         JsonNode body = objectMapper.readTree(response.getBody());
         assertThat(body.get("title").asText()).isEqualTo(METHOD_NOT_ALLOWED_TITLE);
         assertThat(body.get("detail").asText()).doesNotContain("not supported").doesNotContain("Request method");
-        assertThat(response.getHeaders().getAllow()).contains(HttpMethod.DELETE).doesNotContain(HttpMethod.GET);
+        assertThat(response.getHeaders().getAllow())
+            .contains(HttpMethod.GET, HttpMethod.PATCH, HttpMethod.DELETE)
+            .doesNotContain(HttpMethod.PUT);
     }
 
     // R001-03 CA-04 no banco real: NUL ou quebra de linha no nome -> 400 em name, nunca 500

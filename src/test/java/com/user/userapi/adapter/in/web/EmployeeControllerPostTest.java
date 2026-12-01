@@ -27,6 +27,10 @@ import com.user.userapi.application.employee.EmployeeOperationForbiddenException
 import com.user.userapi.application.employee.EmployeeWithTemporaryPassword;
 import com.user.userapi.application.employee.RegisterEmployeeCommand;
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.GetEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ReactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ResetEmployeePasswordUseCase;
+import com.user.userapi.application.employee.port.in.UpdateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
 import com.user.userapi.application.employee.port.in.ListEmployeesUseCase;
 import com.user.userapi.application.employee.port.in.RegisterEmployeeUseCase;
@@ -78,6 +82,18 @@ class EmployeeControllerPostTest {
 
     @MockitoBean
     private DeactivateEmployeeUseCase deactivateEmployeeUseCase;
+
+    @MockitoBean
+    private GetEmployeeUseCase getEmployeeUseCase;
+
+    @MockitoBean
+    private UpdateEmployeeUseCase updateEmployeeUseCase;
+
+    @MockitoBean
+    private ReactivateEmployeeUseCase reactivateEmployeeUseCase;
+
+    @MockitoBean
+    private ResetEmployeePasswordUseCase resetEmployeePasswordUseCase;
 
     @MockitoBean
     private DepartmentQuery departmentQuery;

@@ -9,9 +9,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
@@ -21,6 +23,10 @@ import com.user.userapi.application.employee.EmployeeNotFoundException;
 import com.user.userapi.application.employee.EmployeeOperationForbiddenException;
 import com.user.userapi.domain.employee.EmployeeAlreadyActiveException;
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.GetEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ReactivateEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ResetEmployeePasswordUseCase;
+import com.user.userapi.application.employee.port.in.UpdateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
 import com.user.userapi.application.employee.port.in.ListEmployeesUseCase;
 import com.user.userapi.application.employee.port.in.RegisterEmployeeUseCase;
@@ -62,6 +68,18 @@ class ApiExceptionHandlerTest {
 
     @MockitoBean
     private DeactivateEmployeeUseCase deactivateEmployeeUseCase;
+
+    @MockitoBean
+    private GetEmployeeUseCase getEmployeeUseCase;
+
+    @MockitoBean
+    private UpdateEmployeeUseCase updateEmployeeUseCase;
+
+    @MockitoBean
+    private ReactivateEmployeeUseCase reactivateEmployeeUseCase;
+
+    @MockitoBean
+    private ResetEmployeePasswordUseCase resetEmployeePasswordUseCase;
 
     @MockitoBean
     private DepartmentQuery departmentQuery;
@@ -163,6 +181,35 @@ class ApiExceptionHandlerTest {
             .andExpect(jsonPath("$.detail").value(not(MUST_CHANGE_REFRESH_DETAIL)))
             .andExpect(jsonPath("$.detail").value(not(containsString("123456789"))))
             .andExpect(jsonPath("$.errors").doesNotExist());
+    }
+
+    // ---- Spec 003 (T15): null explícito e PATCH vazio (R003-08 CA-03, CA-04) ----
+
+    // R003-08 CA-03: null explícito em campo do PATCH -> 400 com o campo em errors, sem texto do Jackson
+    @Test
+    void nullFieldReturns400OnField() throws Exception {
+        ResultActions result = mockMvc.perform(patch("/employees/{id}", "123456789")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"email\": null}"));
+
+        expectBadRequest(result);
+        result.andExpect(jsonPath("$.detail").value("Um ou mais campos são inválidos."))
+            .andExpect(jsonPath("$.errors.length()").value(1))
+            .andExpect(jsonPath("$.errors[0].field").value("email"))
+            .andExpect(jsonPath("$.errors[0].message").value("O valor não pode ser nulo."));
+        verifyNoInteractions(updateEmployeeUseCase);
+    }
+
+    // R003-08 CA-04 (Dúvida 3): PATCH {} -> 400 sem errors, com o texto do design
+    @Test
+    void emptyPatchReturns400() throws Exception {
+        ResultActions result = mockMvc.perform(patch("/employees/{id}", "123456789")
+            .contentType(MediaType.APPLICATION_JSON).content("{}"));
+
+        expectBadRequest(result);
+        result.andExpect(jsonPath("$.detail")
+                .value("Informe ao menos um dos campos: name, email, department ou role."))
+            .andExpect(jsonPath("$.errors").doesNotExist());
+        verifyNoInteractions(updateEmployeeUseCase);
     }
 
     // R003-12 CA-03, R003-19 CA-03: registro já ativo -> 409 em Problem Details, sem dados de outros registros

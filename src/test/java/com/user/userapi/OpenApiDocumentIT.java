@@ -134,6 +134,74 @@ class OpenApiDocumentIT {
         assertThat(description).doesNotContain("não tem segurança").contains("Bearer");
     }
 
+    /**
+     * T18 (spec 003), R003-21 CA-01: as quatro rotas novas de funcionário com corpo, respostas de sucesso e erros em
+     * Problem Details; a senha temporária documentada no POST, na reativação e na redefinição; o 403 da política
+     * descrito no POST e no DELETE; a descrição geral sem "autorização pendente".
+     */
+    @Test
+    void documentsEmployeeOperationsAndTemporaryPassword() throws Exception {
+        JsonNode doc = apiDocs();
+
+        // Todas as rotas novas exigem o Bearer.
+        assertThat(effectiveSecurity(doc, "/employees/{id}", "get")).containsExactly(BEARER);
+        assertThat(effectiveSecurity(doc, "/employees/{id}", "patch")).containsExactly(BEARER);
+        assertThat(effectiveSecurity(doc, "/employees/{id}/reactivate", "post")).containsExactly(BEARER);
+        assertThat(effectiveSecurity(doc, "/employees/{id}/password-reset", "post")).containsExactly(BEARER);
+
+        // GET por id: 200 com o registro (sem senha).
+        assertSuccessOf(doc, "/employees/{id}", "get", "200", "EmployeeResponse");
+        assertProblemResponsesOf(doc, "/employees/{id}", "get", "401", "403", "404");
+
+        // PATCH: corpo só JSON, 200 com o registro e todos os erros.
+        JsonNode patchBody = operation(doc, "/employees/{id}", "patch").path("requestBody").path("content");
+        assertThat(fieldNames(patchBody)).containsExactly("application/json");
+        assertThat(patchBody.path("application/json").path("schema").path("$ref").asText())
+            .endsWith("/UpdateEmployeeRequest");
+        assertSuccessOf(doc, "/employees/{id}", "patch", "200", "EmployeeResponse");
+        assertProblemResponsesOf(doc, "/employees/{id}", "patch", "400", "401", "403", "404", "409", "415");
+
+        // Senha temporária: POST (201), reativação e redefinição (200), com no-store documentado.
+        assertSuccessOf(doc, "/employees", "post", "201", "EmployeeWithTemporaryPasswordResponse");
+        assertSuccessOf(doc, "/employees/{id}/reactivate", "post", "200", "EmployeeWithTemporaryPasswordResponse");
+        assertSuccessOf(doc, "/employees/{id}/password-reset", "post", "200",
+            "EmployeeWithTemporaryPasswordResponse");
+        for (String[] route : new String[][] {
+            {"/employees", "201"}, {"/employees/{id}/reactivate", "200"}, {"/employees/{id}/password-reset", "200"}}) {
+            assertThat(operation(doc, route[0], "post").path("responses").path(route[1]).path("headers")
+                .has("Cache-Control")).as("Cache-Control em POST %s", route[0]).isTrue();
+        }
+        assertProblemResponsesOf(doc, "/employees", "post", "400", "401", "403", "409", "415");
+        assertProblemResponsesOf(doc, "/employees/{id}/reactivate", "post", "401", "403", "404", "409");
+        assertProblemResponsesOf(doc, "/employees/{id}/password-reset", "post", "401", "403", "404");
+        assertProblemResponsesOf(doc, "/employees/{id}", "delete", "401", "403", "404", "409");
+
+        // 403 do POST e do DELETE cita a política, não só a troca de senha obrigatória.
+        for (String[] route : new String[][] {{"/employees", "post"}, {"/employees/{id}", "delete"},
+            {"/employees/{id}", "patch"}, {"/employees/{id}/reactivate", "post"},
+            {"/employees/{id}/password-reset", "post"}}) {
+            assertThat(operation(doc, route[0], route[1]).path("responses").path("403").path("description").asText())
+                .as("403 de %s %s", route[1], route[0])
+                .contains("política de autorização")
+                .contains("troca de senha obrigatória");
+        }
+
+        // Esquemas: corpo do PATCH com os quatro campos; resposta com a senha temporária (exemplo fictício).
+        JsonNode schemas = doc.path("components").path("schemas");
+        assertThat(fieldNames(schemas.path("UpdateEmployeeRequest").path("properties")))
+            .containsExactlyInAnyOrder("name", "email", "department", "role");
+        JsonNode withPassword = schemas.path("EmployeeWithTemporaryPasswordResponse").path("properties");
+        assertThat(fieldNames(withPassword)).containsExactlyInAnyOrder(
+            "id", "name", "email", "department", "role", "status", "temporaryPassword");
+        assertThat(withPassword.path("temporaryPassword").path("example").asText()).contains("Ficticia");
+        assertThat(fieldNames(schemas.path("EmployeeResponse").path("properties")))
+            .doesNotContain("temporaryPassword");
+
+        // A descrição geral fala da autorização por cargo e não diz que ela está pendente.
+        String description = doc.path("info").path("description").asText();
+        assertThat(description).doesNotContainIgnoringCase("pendente").contains("Autorização");
+    }
+
     private JsonNode apiDocs() throws Exception {
         ResponseEntity<String> response = rest.getForEntity("/v3/api-docs", String.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -176,6 +244,23 @@ class OpenApiDocumentIT {
     private static void assertProblemResponses(JsonNode doc, String path, String... statuses) {
         JsonNode pathItem = doc.path("paths").path(path);
         String method = pathItem.has("post") ? "post" : "delete";
+        JsonNode responses = operation(doc, path, method).path("responses");
+        for (String status : statuses) {
+            JsonNode ref = responses.path(status).path("content").path(PROBLEM_JSON).path("schema").path("$ref");
+            assertThat(ref.asText()).as("resposta %s de %s %s em Problem Details", status, method, path)
+                .endsWith("/ProblemDetail");
+        }
+    }
+
+    private static void assertSuccessOf(JsonNode doc, String path, String method, String status, String schemaName) {
+        JsonNode response = operation(doc, path, method).path("responses").path(status);
+        assertThat(response.isObject()).as("resposta %s de %s %s", status, method, path).isTrue();
+        assertThat(response.path("content").path("application/json").path("schema").path("$ref").asText())
+            .as("esquema da resposta %s de %s %s", status, method, path)
+            .endsWith("/" + schemaName);
+    }
+
+    private static void assertProblemResponsesOf(JsonNode doc, String path, String method, String... statuses) {
         JsonNode responses = operation(doc, path, method).path("responses");
         for (String status : statuses) {
             JsonNode ref = responses.path(status).path("content").path(PROBLEM_JSON).path("schema").path("$ref");

@@ -31,6 +31,12 @@ public class OpenApiConfiguration {
         4 horas estiver ativa. POST /auth/logout encerra a sessão atual. Login e refresh são as únicas rotas \
         públicas da API.
 
+        **Autorização:** o que cada pessoa pode consultar e gerenciar depende do cargo e do departamento \
+        atuais de quem chama (TEAM_MEMBER, COORD, MANAGER ou ADMIN), relidos a cada requisição. Registro que \
+        você não pode consultar responde 404, igual a um inexistente; operação proibida sobre registro \
+        visível responde 403. A senha temporária (cadastro, reativação e redefinição) aparece uma única vez, \
+        na resposta de sucesso, e deve ser trocada no primeiro acesso.
+
         Todos os erros seguem Problem Details (application/problem+json). Erros de validação trazem a \
         propriedade errors, com a lista de campos e mensagens.""";
 
