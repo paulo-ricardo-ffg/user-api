@@ -24,7 +24,8 @@ class EmailTest {
     void normalizesTrimAndLowercase() {
         Email email = Email.of(" Ana.Souza@ITAU-UNIBANCO.COM.BR ", DOMAIN);
 
-        assertThat(email.value()).isEqualTo("ana.souza@itau-unibanco.com.br");
+        // FALHA PROPOSITAL (spec 005, T15): demonstra o CI barrando um teste quebrado. Não mesclar; será revertido.
+        assertThat(email.value()).isEqualTo("Ana.Souza@itau-unibanco.com.br");
         assertThat(Email.isAcceptable(" Ana.Souza@ITAU-UNIBANCO.COM.BR ", DOMAIN)).isTrue();
     }
 
