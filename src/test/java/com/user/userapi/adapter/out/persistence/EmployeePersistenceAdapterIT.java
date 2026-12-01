@@ -9,6 +9,9 @@ import com.user.userapi.application.employee.EmployeeIdAlreadyExistsException;
 import com.user.userapi.application.employee.EmployeeSearchCriteria;
 import com.user.userapi.application.employee.PageQuery;
 import com.user.userapi.application.employee.PageResult;
+import com.user.userapi.domain.authorization.Actor;
+import com.user.userapi.domain.authorization.EmployeeAccessPolicy;
+import com.user.userapi.domain.authorization.ListingScope;
 import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
@@ -18,6 +21,7 @@ import com.user.userapi.domain.employee.Role;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -61,6 +65,7 @@ class EmployeePersistenceAdapterIT {
 
     private static final String DOMAIN = "itau-unibanco.com.br";
     private static final Instant NOW = Instant.parse("2026-11-28T12:00:00Z");
+    private static final EmployeeId ADMIN_ID = EmployeeId.of("900000001");
 
     @Autowired
     private EmployeePersistenceAdapter adapter;
@@ -88,6 +93,15 @@ class EmployeePersistenceAdapterIT {
         Employee saved = adapter.saveNew(employee);
         saved.deactivate(NOW.plusSeconds(60));
         return adapter.update(saved);
+    }
+
+    /**
+     * Busca com o alcance do ADMIN (todos os cargos, qualquer departamento), que mantém o comportamento da spec 001
+     * (design 003, "Impacto nos testes").
+     */
+    private PageResult<Employee> searchAsAdmin(EmployeeSearchCriteria criteria, PageQuery page) {
+        return adapter.search(criteria, EmployeeAccessPolicy.listingScope(Actor.admin(ADMIN_ID), criteria.status()),
+            page);
     }
 
     private static List<String> ids(PageResult<Employee> result) {
@@ -258,9 +272,9 @@ class EmployeePersistenceAdapterIT {
     void containsFiltersIgnoreCase() {
         saveSearchFixture();
 
-        PageResult<Employee> byName = adapter.search(
+        PageResult<Employee> byName = searchAsAdmin(
             new EmployeeSearchCriteria("sou", null, null, null, null), new PageQuery(0, 20));
-        PageResult<Employee> byEmail = adapter.search(
+        PageResult<Employee> byEmail = searchAsAdmin(
             new EmployeeSearchCriteria(null, "ANA", null, null, null), new PageQuery(0, 20));
 
         assertThat(ids(byName)).containsExactly("100000001", "100000002", "100000003");
@@ -274,13 +288,13 @@ class EmployeePersistenceAdapterIT {
     void likeWildcardsInFilterAreLiteral() {
         saveSearchFixture();
 
-        PageResult<Employee> percent = adapter.search(
+        PageResult<Employee> percent = searchAsAdmin(
             new EmployeeSearchCriteria("100%", null, null, null, null), new PageQuery(0, 20));
-        PageResult<Employee> onlyPercent = adapter.search(
+        PageResult<Employee> onlyPercent = searchAsAdmin(
             new EmployeeSearchCriteria("%", null, null, null, null), new PageQuery(0, 20));
-        PageResult<Employee> underscore = adapter.search(
+        PageResult<Employee> underscore = searchAsAdmin(
             new EmployeeSearchCriteria(null, "o_l", null, null, null), new PageQuery(0, 20));
-        PageResult<Employee> literalUnderscore = adapter.search(
+        PageResult<Employee> literalUnderscore = searchAsAdmin(
             new EmployeeSearchCriteria(null, "_", null, null, null), new PageQuery(0, 20));
 
         assertThat(ids(percent)).containsExactly("100000006");
@@ -294,18 +308,18 @@ class EmployeePersistenceAdapterIT {
     void filtersCombineAndCountOnlyFiltered() {
         saveSearchFixture();
 
-        PageResult<Employee> techCoord = adapter.search(
+        PageResult<Employee> techCoord = searchAsAdmin(
             new EmployeeSearchCriteria(null, null, "Tecnologia", Role.COORD, null), new PageQuery(0, 20));
-        PageResult<Employee> techFirstPage = adapter.search(
+        PageResult<Employee> techFirstPage = searchAsAdmin(
             new EmployeeSearchCriteria(null, null, "Tecnologia", null, null), new PageQuery(0, 1));
-        PageResult<Employee> inactive = adapter.search(
+        PageResult<Employee> inactive = searchAsAdmin(
             new EmployeeSearchCriteria(null, null, null, null, EmployeeStatus.INACTIVE), new PageQuery(0, 20));
-        PageResult<Employee> nameAndDepartment = adapter.search(
+        PageResult<Employee> nameAndDepartment = searchAsAdmin(
             new EmployeeSearchCriteria("souza", null, "Arquitetura", Role.COORD, EmployeeStatus.ACTIVE),
             new PageQuery(0, 20));
-        PageResult<Employee> wrongCaseDepartment = adapter.search(
+        PageResult<Employee> wrongCaseDepartment = searchAsAdmin(
             new EmployeeSearchCriteria(null, null, "tecnologia", null, null), new PageQuery(0, 20));
-        PageResult<Employee> none = adapter.search(
+        PageResult<Employee> none = searchAsAdmin(
             new EmployeeSearchCriteria("ninguem", null, null, null, null), new PageQuery(0, 20));
 
         assertThat(ids(techCoord)).containsExactly("100000002");
@@ -327,8 +341,8 @@ class EmployeePersistenceAdapterIT {
         saveSearchFixture();
         EmployeeSearchCriteria active = new EmployeeSearchCriteria(null, null, null, null, null);
 
-        PageResult<Employee> huge = adapter.search(active, new PageQuery(21474837, 100));
-        PageResult<Employee> maxPage = adapter.search(active, new PageQuery(Integer.MAX_VALUE, 100));
+        PageResult<Employee> huge = searchAsAdmin(active, new PageQuery(21474837, 100));
+        PageResult<Employee> maxPage = searchAsAdmin(active, new PageQuery(Integer.MAX_VALUE, 100));
 
         assertThat(huge.items()).isEmpty();
         assertThat(huge.totalElements()).isEqualTo(5);
@@ -344,7 +358,7 @@ class EmployeePersistenceAdapterIT {
     void pageBeyondLastReturnsEmptyResultWithRealTotal() {
         saveSearchFixture();
 
-        PageResult<Employee> beyond = adapter.search(
+        PageResult<Employee> beyond = searchAsAdmin(
             new EmployeeSearchCriteria(null, null, "Tecnologia", null, null), new PageQuery(5, 20));
 
         assertThat(beyond.items()).isEmpty();
@@ -363,12 +377,167 @@ class EmployeePersistenceAdapterIT {
         EmployeeSearchCriteria all = new EmployeeSearchCriteria(null, null, null, null, null);
 
         for (int run = 0; run < 3; run++) {
-            assertThat(ids(adapter.search(all, new PageQuery(0, 20)))).containsExactlyElementsOf(expected);
+            assertThat(ids(searchAsAdmin(all, new PageQuery(0, 20)))).containsExactlyElementsOf(expected);
         }
         List<String> paged = new ArrayList<>();
-        paged.addAll(ids(adapter.search(all, new PageQuery(0, 2))));
-        paged.addAll(ids(adapter.search(all, new PageQuery(1, 2))));
-        paged.addAll(ids(adapter.search(all, new PageQuery(2, 2))));
+        paged.addAll(ids(searchAsAdmin(all, new PageQuery(0, 2))));
+        paged.addAll(ids(searchAsAdmin(all, new PageQuery(1, 2))));
+        paged.addAll(ids(searchAsAdmin(all, new PageQuery(2, 2))));
         assertThat(paged).containsExactlyElementsOf(expected);
+    }
+
+    // ---- Spec 003: alcance na consulta (R003-04) e e-mail duplicado no update (R003-03 CA-05) ----
+
+    private static final EmployeeId COORD_T = EmployeeId.of("200000001");
+
+    /** Alcance de consulta do COORD de Tecnologia (seção 5): ele mesmo e os TEAM_MEMBER de Tecnologia. */
+    private static final ListingScope COORD_T_SCOPE =
+        new ListingScope(COORD_T, Set.of(Role.TEAM_MEMBER), new Department("Tecnologia"));
+
+    /**
+     * 5 registros no alcance de COORD-T (ele e 4 TEAM_MEMBER de Tecnologia) e 30 fora (TEAM_MEMBER de Arquitetura,
+     * outros COORD, inclusive de Tecnologia, e MANAGER). Os de fora têm nomes que vêm antes na ordenação, para que um
+     * filtro em memória depois do LIMIT desse páginas vazias ou incompletas.
+     */
+    private List<String> saveScopeFixture() {
+        List<String> visible = new ArrayList<>();
+        adapter.saveNew(employee(COORD_T.value(), "Visivel Coord", "coord.t@itau-unibanco.com.br", "Tecnologia",
+            Role.COORD));
+        visible.add(COORD_T.value());
+        for (int i = 1; i <= 4; i++) {
+            String id = "11000000" + i;
+            adapter.saveNew(employee(id, "Visivel Membro " + i, "membro" + i + "@itau-unibanco.com.br", "Tecnologia",
+                Role.TEAM_MEMBER));
+            visible.add(id);
+        }
+        Role[] hiddenRoles = {Role.TEAM_MEMBER, Role.COORD, Role.MANAGER};
+        String[] hiddenDepartments = {"Arquitetura", "Tecnologia", "E-commerce"};
+        for (int i = 0; i < 30; i++) {
+            Role role = hiddenRoles[i % 3];
+            // TEAM_MEMBER oculto nunca é de Tecnologia (senão entraria no alcance)
+            String department = role == Role.TEAM_MEMBER ? "Arquitetura" : hiddenDepartments[i % 3];
+            String id = String.valueOf(500000000 + i);
+            adapter.saveNew(employee(id, "Aaa Oculto " + String.format("%02d", i), "oculto" + i + "@itau-unibanco.com.br",
+                department, role));
+        }
+        // ordem esperada: nome, depois funcional
+        return List.of(COORD_T.value(), "110000001", "110000002", "110000003", "110000004");
+    }
+
+    // R003-04 CA-06, CA-08: alcance aplicado na consulta, antes da paginação: totais e páginas sem lacunas
+    @Test
+    void scopeIsAppliedBeforePagination() {
+        List<String> expected = saveScopeFixture();
+        EmployeeSearchCriteria active = new EmployeeSearchCriteria(null, null, null, null, null);
+
+        PageResult<Employee> first = adapter.search(active, COORD_T_SCOPE, new PageQuery(0, 2));
+        PageResult<Employee> second = adapter.search(active, COORD_T_SCOPE, new PageQuery(1, 2));
+        PageResult<Employee> third = adapter.search(active, COORD_T_SCOPE, new PageQuery(2, 2));
+        PageResult<Employee> fourth = adapter.search(active, COORD_T_SCOPE, new PageQuery(3, 2));
+
+        assertThat(first.items()).hasSize(2);
+        assertThat(second.items()).hasSize(2);
+        assertThat(third.items()).hasSize(1);
+        assertThat(fourth.items()).isEmpty();
+        assertThat(List.of(first, second, third, fourth))
+            .allSatisfy(result -> assertThat(result.totalElements()).isEqualTo(5));
+        assertThat(first.totalPages()).isEqualTo(3);
+        List<String> paged = new ArrayList<>();
+        paged.addAll(ids(first));
+        paged.addAll(ids(second));
+        paged.addAll(ids(third));
+        assertThat(paged).containsExactlyInAnyOrderElementsOf(expected).doesNotHaveDuplicates();
+        assertThat(searchAsAdmin(active, new PageQuery(0, 100)).totalElements()).isEqualTo(35);
+    }
+
+    // R003-04 CA-07: atalho de página enorme conta só o alcance
+    @Test
+    void hugePageShortcutCountsOnlyScope() {
+        saveScopeFixture();
+        EmployeeSearchCriteria active = new EmployeeSearchCriteria(null, null, null, null, null);
+
+        PageResult<Employee> huge = adapter.search(active, COORD_T_SCOPE, new PageQuery(21474837, 100));
+        PageResult<Employee> maxPage = adapter.search(active, COORD_T_SCOPE, new PageQuery(Integer.MAX_VALUE, 100));
+
+        assertThat(huge.items()).isEmpty();
+        assertThat(huge.totalElements()).isEqualTo(5);
+        assertThat(huge.totalPages()).isEqualTo(1);
+        assertThat(maxPage.items()).isEmpty();
+        assertThat(maxPage.totalElements()).isEqualTo(5);
+    }
+
+    // R003-04 CA-05: filtros só se somam ao alcance (AND); nunca o ampliam
+    @Test
+    void filtersNeverWidenScope() {
+        saveScopeFixture();
+        PageQuery page = new PageQuery(0, 100);
+
+        List<EmployeeSearchCriteria> outside = List.of(
+            new EmployeeSearchCriteria(null, null, "Arquitetura", null, null),
+            new EmployeeSearchCriteria(null, null, null, Role.MANAGER, null),
+            new EmployeeSearchCriteria(null, "oculto1@itau-unibanco.com.br", null, null, null),
+            new EmployeeSearchCriteria("Aaa Oculto 03", null, null, null, null),
+            new EmployeeSearchCriteria(null, null, "E-commerce", Role.MANAGER, null),
+            new EmployeeSearchCriteria(null, null, "Tecnologia", Role.COORD, EmployeeStatus.INACTIVE));
+        for (EmployeeSearchCriteria criteria : outside) {
+            PageResult<Employee> result = adapter.search(criteria, COORD_T_SCOPE, page);
+            assertThat(result.items()).as("%s", criteria).isEmpty();
+            assertThat(result.totalElements()).as("%s", criteria).isZero();
+        }
+
+        PageResult<Employee> coords = adapter.search(new EmployeeSearchCriteria(null, null, null, Role.COORD, null),
+            COORD_T_SCOPE, page);
+        assertThat(ids(coords)).containsExactly(COORD_T.value());
+        assertThat(coords.totalElements()).isEqualTo(1);
+
+        PageResult<Employee> members = adapter.search(new EmployeeSearchCriteria("membro", null, null, null, null),
+            COORD_T_SCOPE, page);
+        assertThat(ids(members)).containsExactly("110000001", "110000002", "110000003", "110000004");
+    }
+
+    // R003-04 CA-01, CA-04: alcance vazio (TEAM_MEMBER listando inativos) não devolve nada; só "si mesmo" devolve ele
+    @Test
+    void emptyScopeReturnsNothing() {
+        saveScopeFixture();
+        saveDeactivated(employee("120000001", "Inativo Membro", "inativo@itau-unibanco.com.br", "Tecnologia",
+            Role.TEAM_MEMBER));
+        PageQuery page = new PageQuery(0, 100);
+
+        PageResult<Employee> none = adapter.search(
+            new EmployeeSearchCriteria(null, null, null, null, EmployeeStatus.INACTIVE), ListingScope.none(), page);
+        PageResult<Employee> noneActive = adapter.search(
+            new EmployeeSearchCriteria(null, null, null, null, null), ListingScope.none(), page);
+        PageResult<Employee> onlySelf = adapter.search(new EmployeeSearchCriteria(null, null, null, null, null),
+            new ListingScope(EmployeeId.of("110000001"), Set.of(), null), page);
+
+        assertThat(none.items()).isEmpty();
+        assertThat(none.totalElements()).isZero();
+        assertThat(noneActive.items()).isEmpty();
+        assertThat(noneActive.totalElements()).isZero();
+        assertThat(ids(onlySelf)).containsExactly("110000001");
+        assertThat(onlySelf.totalElements()).isEqualTo(1);
+    }
+
+    // R003-03 CA-05: e-mail de outro registro gravado pelo update -> EmailAlreadyInUseException, nada muda
+    @Test
+    void updateWithTakenEmailRaisesEmailInUse() {
+        adapter.saveNew(employee("123456789", "Ana Souza", "ana@itau-unibanco.com.br", "Tecnologia", Role.COORD));
+        saveDeactivated(employee("223456789", "Bia Lima", "bia@itau-unibanco.com.br", "Tecnologia", Role.COORD));
+        Employee bruno = adapter.saveNew(
+            employee("987654321", "Bruno Lima", "bruno@itau-unibanco.com.br", "Arquitetura", Role.TEAM_MEMBER));
+
+        Employee copy = adapter.findById(bruno.id()).orElseThrow();
+        copy.changeEmail(Email.of("ANA@itau-unibanco.com.br", DOMAIN), NOW.plusSeconds(60));
+        assertThatThrownBy(() -> adapter.update(copy)).isExactlyInstanceOf(EmailAlreadyInUseException.class);
+
+        // o e-mail de um inativo também continua ocupado
+        Employee other = adapter.findById(bruno.id()).orElseThrow();
+        other.changeEmail(Email.of("bia@itau-unibanco.com.br", DOMAIN), NOW.plusSeconds(60));
+        assertThatThrownBy(() -> adapter.update(other)).isExactlyInstanceOf(EmailAlreadyInUseException.class);
+
+        Employee stored = adapter.findById(bruno.id()).orElseThrow();
+        assertThat(stored.email().value()).isEqualTo("bruno@itau-unibanco.com.br");
+        assertThat(stored.updatedAt()).isEqualTo(NOW);
+        assertThat(stored.version()).isEqualTo(bruno.version());
     }
 }

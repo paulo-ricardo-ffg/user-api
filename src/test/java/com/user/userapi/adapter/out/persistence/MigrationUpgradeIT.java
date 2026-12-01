@@ -84,7 +84,9 @@ class MigrationUpgradeIT {
                     'INACTIVE', now(), now())
             """);
 
-        MigrateResult upgrade = flyway(null).migrate();
+        // Alvo fixado na V3 (fim da spec 002): sem alvo, o Flyway aplicaria também as versões das specs seguintes
+        // (V4 da spec 003), e este teste deixaria de provar a atualização da spec 002 (design 003, "Impacto").
+        MigrateResult upgrade = flyway("3").migrate();
 
         assertThat(upgrade.success).isTrue();
         assertThat(upgrade.initialSchemaVersion).isEqualTo("1");
@@ -92,7 +94,7 @@ class MigrationUpgradeIT {
         assertThat(upgrade.migrations).extracting(m -> m.version).containsExactly("2", "3");
         assertThat(upgrade.targetSchemaVersion).isEqualTo("3");
 
-        MigrationInfo[] applied = flyway(null).info().applied();
+        MigrationInfo[] applied = flyway("3").info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion()).containsExactly("1", "2", "3");
         assertThat(Arrays.stream(applied)).allSatisfy(info -> assertThat(info.getState().isFailed()).isFalse());
 
@@ -102,7 +104,8 @@ class MigrationUpgradeIT {
         assertThat(count("SELECT count(*) FROM employees")).as("funcionários existentes preservados").isEqualTo(2);
         assertThat(count("SELECT count(*) FROM departments")).isEqualTo(4);
 
-        // A aplicação sobe sobre o banco atualizado: nada pendente e o Hibernate valida o schema.
+        // A aplicação sobe sobre o banco atualizado: aplica as versões seguintes (V4 da spec 003), nada fica
+        // pendente e o Hibernate valida o schema.
         try (ConfigurableApplicationContext context = new SpringApplicationBuilder(UserApiApplication.class)
             .web(WebApplicationType.NONE)
             .run("--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
@@ -115,7 +118,9 @@ class MigrationUpgradeIT {
                 "--app.security.admin.initial-password=Senha-Ficticia-Teste-" + UUID.randomUUID())) {
             Flyway applicationFlyway = context.getBean(Flyway.class);
             assertThat(applicationFlyway.info().pending()).isEmpty();
-            assertThat(applicationFlyway.info().applied()).hasSize(3);
+            assertThat(applicationFlyway.info().applied()).hasSize(4);
+            assertThat(applicationFlyway.info().applied()).extracting(info -> info.getVersion().getVersion())
+                .containsExactly("1", "2", "3", "4");
             assertThat(context.getBean(Environment.class).getProperty("spring.jpa.hibernate.ddl-auto"))
                 .isEqualTo("validate");
         }

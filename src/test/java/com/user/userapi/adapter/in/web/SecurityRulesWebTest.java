@@ -133,7 +133,7 @@ class SecurityRulesWebTest {
             ADMIN_ID.value().equals(inv.getArgument(0)) && SESSION_ID.value().toString().equals(inv.getArgument(1))
                 ? Optional.of(ADMIN) : Optional.empty());
         when(departmentQuery.exists(anyString())).thenReturn(true);
-        when(listEmployeesUseCase.list(any(), any())).thenReturn(new PageResult<>(List.of(), 0, 0, 20));
+        when(listEmployeesUseCase.list(any(), any(), any())).thenReturn(new PageResult<>(List.of(), 0, 0, 20));
     }
 
     static Stream<MockHttpServletRequestBuilder> employeeRoutes() {

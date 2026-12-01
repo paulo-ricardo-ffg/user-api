@@ -2,6 +2,7 @@ package com.user.userapi.application.account;
 
 import com.user.userapi.domain.account.AccountType;
 import com.user.userapi.domain.account.SessionId;
+import com.user.userapi.domain.authorization.Actor;
 import com.user.userapi.domain.employee.Department;
 import com.user.userapi.domain.employee.EmployeeId;
 import com.user.userapi.domain.employee.Role;
@@ -26,5 +27,13 @@ public record AuthenticatedUser(EmployeeId accountId, SessionId sessionId, Accou
         if (type == AccountType.ADMIN && !hasNoEmployeeData) {
             throw new IllegalArgumentException("Conta ADMIN não tem cargo nem departamento.");
         }
+    }
+
+    /**
+     * O ator da política de autorização, com o cargo e o departamento relidos do banco nesta requisição
+     * (R003-01 CA-04, R003-15): ADMIN vira {@link Actor#admin}; EMPLOYEE, {@link Actor#employee}.
+     */
+    public Actor actor() {
+        return type == AccountType.ADMIN ? Actor.admin(accountId) : Actor.employee(accountId, role, department);
     }
 }

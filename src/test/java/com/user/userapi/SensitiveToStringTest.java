@@ -3,12 +3,21 @@ package com.user.userapi;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.user.userapi.adapter.in.web.ChangePasswordRequest;
+import com.user.userapi.adapter.in.web.EmployeeWithTemporaryPasswordResponse;
 import com.user.userapi.adapter.in.web.LoginRequest;
 import com.user.userapi.adapter.in.web.RefreshRequest;
 import com.user.userapi.adapter.in.web.TokenResponse;
 import com.user.userapi.application.account.ChangePasswordCommand;
 import com.user.userapi.application.account.IssuedTokens;
 import com.user.userapi.application.account.LoginCommand;
+import com.user.userapi.application.account.TemporaryPassword;
+import com.user.userapi.application.employee.EmployeeWithTemporaryPassword;
+import com.user.userapi.domain.employee.Department;
+import com.user.userapi.domain.employee.Email;
+import com.user.userapi.domain.employee.Employee;
+import com.user.userapi.domain.employee.EmployeeId;
+import com.user.userapi.domain.employee.EmployeeStatus;
+import com.user.userapi.domain.employee.Role;
 import com.user.userapi.infrastructure.AdminBootstrapProperties;
 import com.user.userapi.infrastructure.JwtProperties;
 import com.user.userapi.support.TestJwtKeys;
@@ -25,6 +34,7 @@ class SensitiveToStringTest {
     private static final String OTHER_PASSWORD = "outra-senha-ficticia-2";
     private static final String ACCESS_TOKEN = "eyJ.access-token-ficticio.assinatura";
     private static final String REFRESH_TOKEN = "refresh-token-ficticio-0123456789abcdefghijk";
+    private static final String TEMPORARY_PASSWORD = "TemporariaFicticia20";
 
     // T05: records da application (comandos e tokens emitidos)
     @Test
@@ -88,5 +98,31 @@ class SensitiveToStringTest {
         String admin = new AdminBootstrapProperties(PASSWORD).toString();
 
         assertThat(admin).doesNotContain(PASSWORD).contains("***");
+    }
+
+    // Spec 003, T06 (R003-18 CA-03): records da application com a senha temporária
+    @Test
+    void temporaryPasswordRecordsAreMasked() {
+        TemporaryPassword temporary = new TemporaryPassword(TEMPORARY_PASSWORD);
+        assertThat(temporary.toString()).doesNotContain(TEMPORARY_PASSWORD).contains("***");
+
+        String result = new EmployeeWithTemporaryPassword(employee(), temporary).toString();
+        assertThat(result).doesNotContain(TEMPORARY_PASSWORD).contains("***").contains("123456789");
+    }
+
+    // Spec 003, T14 (R003-18 CA-03): resposta web com a senha temporária
+    @Test
+    void temporaryPasswordResponseIsMasked() {
+        String response = new EmployeeWithTemporaryPasswordResponse("123456789", "Ana Souza",
+            "ana.souza@itau-unibanco.com.br", "Tecnologia", Role.TEAM_MEMBER, EmployeeStatus.ACTIVE,
+            TEMPORARY_PASSWORD).toString();
+
+        assertThat(response).doesNotContain(TEMPORARY_PASSWORD).contains("***").contains("123456789");
+    }
+
+    private static Employee employee() {
+        return Employee.register(EmployeeId.of("123456789"), "Ana Souza",
+            Email.of("ana.souza@itau-unibanco.com.br", "itau-unibanco.com.br"), new Department("Tecnologia"),
+            Role.TEAM_MEMBER, Instant.parse("2026-12-01T10:00:00Z"));
     }
 }

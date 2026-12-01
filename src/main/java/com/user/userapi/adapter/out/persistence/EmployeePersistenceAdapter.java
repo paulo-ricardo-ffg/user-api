@@ -7,6 +7,7 @@ import com.user.userapi.application.employee.EmployeeSearchCriteria;
 import com.user.userapi.application.employee.PageQuery;
 import com.user.userapi.application.employee.PageResult;
 import com.user.userapi.application.employee.port.out.EmployeeRepository;
+import com.user.userapi.domain.authorization.ListingScope;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
@@ -71,18 +72,32 @@ public class EmployeePersistenceAdapter implements EmployeeRepository {
         }
     }
 
+    /**
+     * Grava as mudanças de um funcionário existente. Colisão de versão vira {@link EmployeeConcurrentUpdateException};
+     * e-mail tomado por outro registro entre a verificação e a gravação (corrida no {@code PATCH}) vira
+     * {@link EmailAlreadyInUseException} (R003-03 CA-05).
+     */
     @Override
     public Employee update(Employee employee) {
         try {
             return mapper.toDomain(repository.saveAndFlush(mapper.toEntity(employee)));
         } catch (OptimisticLockingFailureException collision) {
             throw new EmployeeConcurrentUpdateException();
+        } catch (DataIntegrityViolationException violation) {
+            if (EMAIL_UNIQUE_CONSTRAINT.equalsIgnoreCase(ConstraintViolations.nameOf(violation))) {
+                throw new EmailAlreadyInUseException();
+            }
+            throw violation;
         }
     }
 
+    /**
+     * A mesma especificação (filtros AND alcance) vai para a página e para a contagem do atalho de página enorme,
+     * então o total e o {@code Link} contam só o alcance do ator (R003-04 CA-06 a CA-08).
+     */
     @Override
-    public PageResult<Employee> search(EmployeeSearchCriteria criteria, PageQuery page) {
-        Specification<EmployeeJpaEntity> specification = EmployeeSpecifications.matching(criteria);
+    public PageResult<Employee> search(EmployeeSearchCriteria criteria, ListingScope scope, PageQuery page) {
+        Specification<EmployeeJpaEntity> specification = EmployeeSpecifications.matching(criteria, scope);
         // O JPA recebe o deslocamento como int: acima de Integer.MAX_VALUE a página com certeza está vazia, então
         // só contamos os registros, para devolver o total real sem estourar (R001-10 CA-06).
         if ((long) page.page() * page.size() > Integer.MAX_VALUE) {

@@ -200,7 +200,7 @@ class UserApiApplicationIT {
     void contextLoadsWithMigrationsAndValidate() {
         MigrationInfo[] applied = flyway.info().applied();
 
-        assertThat(applied).extracting(info -> info.getVersion().getVersion()).containsExactly("1", "2", "3");
+        assertThat(applied).extracting(info -> info.getVersion().getVersion()).containsExactly("1", "2", "3", "4");
         assertThat(applied).allSatisfy(info -> assertThat(info.getState().isFailed()).isFalse());
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
@@ -279,14 +279,16 @@ class UserApiApplicationIT {
         assertThat(body.get("email").asText()).isEqualTo("ana.souza.e2e@itau-unibanco.com.br");
         assertThat(body.get("status").asText()).isEqualTo("ACTIVE");
 
-        // R002-02 CA-02: o cadastro criou a conta EMPLOYEE, sem senha utilizável e com troca obrigatória
+        // R002-02 CA-02, R003-07 CA-05: o cadastro criou a conta EMPLOYEE com o hash BCrypt da senha temporária
+        // (nunca o texto dela) e troca obrigatória
         assertThat(jdbcTemplate.queryForList(
             "SELECT type, employee_id, password_hash, password_change_required FROM accounts WHERE id = ?", id))
             .singleElement()
             .satisfies(row -> {
                 assertThat(row.get("type")).isEqualTo("EMPLOYEE");
                 assertThat(row.get("employee_id")).isEqualTo(id);
-                assertThat(row.get("password_hash")).isNull();
+                assertThat((String) row.get("password_hash")).matches("\\$2[aby]?\\$10\\$[./A-Za-z0-9]{53}")
+                    .isNotEqualTo(body.get("temporaryPassword").asText());
                 assertThat(row.get("password_change_required")).isEqualTo(true);
             });
 

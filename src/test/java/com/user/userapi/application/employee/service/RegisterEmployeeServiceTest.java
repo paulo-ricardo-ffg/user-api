@@ -3,6 +3,7 @@ package com.user.userapi.application.employee.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -14,16 +15,23 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.user.userapi.application.account.AccountIdAlreadyExistsException;
+import com.user.userapi.application.account.AuthenticatedUser;
+import com.user.userapi.application.account.TemporaryPassword;
 import com.user.userapi.application.account.port.out.AccountRepository;
+import com.user.userapi.application.account.port.out.PasswordHasher;
+import com.user.userapi.application.account.port.out.TemporaryPasswordGenerator;
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
 import com.user.userapi.application.employee.EmployeeIdAlreadyExistsException;
 import com.user.userapi.application.employee.EmployeeIdGenerationException;
+import com.user.userapi.application.employee.EmployeeOperationForbiddenException;
+import com.user.userapi.application.employee.EmployeeWithTemporaryPassword;
 import com.user.userapi.application.employee.RegisterEmployeeCommand;
 import com.user.userapi.application.employee.port.out.DepartmentRepository;
 import com.user.userapi.application.employee.port.out.EmployeeIdGenerator;
 import com.user.userapi.application.employee.port.out.EmployeeRepository;
 import com.user.userapi.domain.account.Account;
 import com.user.userapi.domain.account.AccountType;
+import com.user.userapi.domain.account.PasswordHash;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
@@ -31,6 +39,7 @@ import com.user.userapi.domain.employee.EmployeeStatus;
 import com.user.userapi.domain.employee.InvalidEmployeeDataException;
 import com.user.userapi.domain.employee.Role;
 import com.user.userapi.support.RecordingTransactionRunner;
+import com.user.userapi.support.TestActors;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -49,6 +58,10 @@ class RegisterEmployeeServiceTest {
     private static final Instant NOW = Instant.parse("2026-11-28T12:00:00Z");
     private static final EmployeeId ID_1 = EmployeeId.of("123456789");
     private static final EmployeeId ID_2 = EmployeeId.of("987654321");
+    private static final AuthenticatedUser ADMIN = TestActors.admin();
+    private static final TemporaryPassword TEMPORARY = new TemporaryPassword("TemporariaFicticia20");
+    private static final PasswordHash TEMPORARY_HASH =
+        new PasswordHash("$2a$10$hashficticiodasenhatemporariaparaostestesunitarios00");
 
     @Mock
     private EmployeeRepository employeeRepository;
@@ -64,6 +77,12 @@ class RegisterEmployeeServiceTest {
     @Mock
     private AccountRepository accountRepository;
 
+    @Mock
+    private TemporaryPasswordGenerator temporaryPasswordGenerator;
+
+    @Mock
+    private PasswordHasher passwordHasher;
+
     private RecordingTransactionRunner transactionRunner;
 
     private RegisterEmployeeService service;
@@ -72,7 +91,10 @@ class RegisterEmployeeServiceTest {
     void setUp() {
         transactionRunner = new RecordingTransactionRunner();
         service = new RegisterEmployeeService(employeeRepository, accountRepository, departmentRepository, idGenerator,
-            transactionRunner, clock, DOMAIN);
+            temporaryPasswordGenerator, passwordHasher, transactionRunner, clock, DOMAIN);
+        // A senha temporária é sorteada e convertida em hash só quando o cadastro chega a gravar.
+        lenient().when(temporaryPasswordGenerator.generate()).thenReturn(TEMPORARY);
+        lenient().when(passwordHasher.hash(TEMPORARY.value())).thenReturn(TEMPORARY_HASH);
     }
 
     private static RegisterEmployeeCommand validCommand() {
@@ -96,7 +118,7 @@ class RegisterEmployeeServiceTest {
         when(employeeRepository.existsById(ID_1)).thenReturn(false);
         saveNewReturnsItsArgument();
 
-        Employee result = service.register(validCommand());
+        Employee result = service.register(ADMIN, validCommand()).employee();
 
         ArgumentCaptor<Employee> saved = ArgumentCaptor.forClass(Employee.class);
         verify(employeeRepository).saveNew(saved.capture());
@@ -120,7 +142,7 @@ class RegisterEmployeeServiceTest {
         when(employeeRepository.existsById(ID_1)).thenReturn(false);
         saveNewReturnsItsArgument();
 
-        service.register(validCommand());
+        service.register(ADMIN, validCommand());
 
         InOrder order = inOrder(departmentRepository, employeeRepository, idGenerator);
         order.verify(departmentRepository).existsByName("Tecnologia");
@@ -139,7 +161,7 @@ class RegisterEmployeeServiceTest {
         when(employeeRepository.existsById(ID_2)).thenReturn(false);
         saveNewReturnsItsArgument();
 
-        Employee result = service.register(validCommand());
+        Employee result = service.register(ADMIN, validCommand()).employee();
 
         assertThat(result.id()).isEqualTo(ID_2);
         verify(idGenerator, times(2)).next();
@@ -156,7 +178,7 @@ class RegisterEmployeeServiceTest {
             .thenThrow(new EmployeeIdAlreadyExistsException())
             .thenAnswer(invocation -> invocation.getArgument(0));
 
-        Employee result = service.register(validCommand());
+        Employee result = service.register(ADMIN, validCommand()).employee();
 
         assertThat(result.id()).isEqualTo(ID_2);
         verify(idGenerator, times(2)).next();
@@ -170,7 +192,7 @@ class RegisterEmployeeServiceTest {
         when(idGenerator.next()).thenReturn(ID_1);
         when(employeeRepository.existsById(ID_1)).thenReturn(true);
 
-        assertThatThrownBy(() -> service.register(validCommand()))
+        assertThatThrownBy(() -> service.register(ADMIN, validCommand()))
             .isInstanceOf(EmployeeIdGenerationException.class);
 
         verify(idGenerator, times(10)).next();
@@ -185,7 +207,7 @@ class RegisterEmployeeServiceTest {
         when(employeeRepository.existsById(ID_1)).thenReturn(true, false, true, false, true, false, true, false, true, false);
         when(employeeRepository.saveNew(any())).thenThrow(new EmployeeIdAlreadyExistsException());
 
-        assertThatThrownBy(() -> service.register(validCommand()))
+        assertThatThrownBy(() -> service.register(ADMIN, validCommand()))
             .isInstanceOf(EmployeeIdGenerationException.class);
 
         verify(idGenerator, times(10)).next();
@@ -201,7 +223,7 @@ class RegisterEmployeeServiceTest {
         RegisterEmployeeCommand command =
             new RegisterEmployeeCommand("Ana Souza", "ANA@itau-unibanco.com.br", "Tecnologia", Role.TEAM_MEMBER);
 
-        assertThatThrownBy(() -> service.register(command))
+        assertThatThrownBy(() -> service.register(ADMIN, command))
             .isInstanceOf(EmailAlreadyInUseException.class);
 
         verifyNoInteractions(idGenerator);
@@ -215,7 +237,7 @@ class RegisterEmployeeServiceTest {
         RegisterEmployeeCommand command =
             new RegisterEmployeeCommand("Ana Souza", "ana@itau-unibanco.com.br", "tecnologia", Role.TEAM_MEMBER);
 
-        assertThatThrownBy(() -> service.register(command))
+        assertThatThrownBy(() -> service.register(ADMIN, command))
             .isInstanceOf(InvalidEmployeeDataException.class)
             .satisfies(e -> assertThat(((InvalidEmployeeDataException) e).field()).isEqualTo("department"));
 
@@ -230,7 +252,7 @@ class RegisterEmployeeServiceTest {
         RegisterEmployeeCommand command =
             new RegisterEmployeeCommand("Ana Souza", "ana@rh.itau-unibanco.com.br", "Tecnologia", Role.TEAM_MEMBER);
 
-        assertThatThrownBy(() -> service.register(command))
+        assertThatThrownBy(() -> service.register(ADMIN, command))
             .isInstanceOf(InvalidEmployeeDataException.class)
             .satisfies(e -> assertThat(((InvalidEmployeeDataException) e).field()).isEqualTo("email"));
 
@@ -242,7 +264,7 @@ class RegisterEmployeeServiceTest {
     void acceptsEmailFromConfiguredDomain() {
         RegisterEmployeeService otherDomainService =
             new RegisterEmployeeService(employeeRepository, accountRepository, departmentRepository, idGenerator,
-                transactionRunner, clock, "example.com");
+                temporaryPasswordGenerator, passwordHasher, transactionRunner, clock, "example.com");
         when(departmentRepository.existsByName("Tecnologia")).thenReturn(true);
         when(employeeRepository.existsByEmail(any())).thenReturn(false);
         when(idGenerator.next()).thenReturn(ID_1);
@@ -251,7 +273,7 @@ class RegisterEmployeeServiceTest {
         RegisterEmployeeCommand command =
             new RegisterEmployeeCommand("Ana Souza", "ana@example.com", "Tecnologia", Role.MANAGER);
 
-        Employee result = otherDomainService.register(command);
+        Employee result = otherDomainService.register(ADMIN, command).employee();
 
         assertThat(result.email().value()).isEqualTo("ana@example.com");
         assertThat(result.role()).isEqualTo(Role.MANAGER);
@@ -268,7 +290,7 @@ class RegisterEmployeeServiceTest {
         RegisterEmployeeCommand command =
             new RegisterEmployeeCommand(" A ", "ana@itau-unibanco.com.br", "Tecnologia", Role.TEAM_MEMBER);
 
-        assertThatThrownBy(() -> service.register(command))
+        assertThatThrownBy(() -> service.register(ADMIN, command))
             .isInstanceOf(InvalidEmployeeDataException.class)
             .satisfies(e -> assertThat(((InvalidEmployeeDataException) e).field()).isEqualTo("name"));
 
@@ -291,21 +313,22 @@ class RegisterEmployeeServiceTest {
         });
     }
 
-    // R002-02 CA-02: funcionário e conta EMPLOYEE (sem senha, troca obrigatória) na mesma transação
+    // R002-02 CA-02, R003-07 CA-05: funcionário e conta EMPLOYEE (hash da senha temporária, troca obrigatória) na mesma
+    // transação
     @Test
     void savesEmployeeAndAccountInSameTransaction() {
         departmentAndEmailAreFree();
         when(idGenerator.next()).thenReturn(ID_1);
         recordWrites();
 
-        Employee result = service.register(validCommand());
+        Employee result = service.register(ADMIN, validCommand()).employee();
 
         assertThat(result.id()).isEqualTo(ID_1);
         ArgumentCaptor<Account> account = ArgumentCaptor.forClass(Account.class);
         verify(accountRepository).insert(account.capture());
         assertThat(account.getValue().id()).isEqualTo(ID_1);
         assertThat(account.getValue().type()).isEqualTo(AccountType.EMPLOYEE);
-        assertThat(account.getValue().hasUsablePassword()).isFalse();
+        assertThat(account.getValue().passwordHash()).contains(TEMPORARY_HASH);
         assertThat(account.getValue().passwordChangeRequired()).isTrue();
         assertThat(account.getValue().createdAt()).isEqualTo(NOW);
         assertThat(transactionRunner.events())
@@ -321,7 +344,7 @@ class RegisterEmployeeServiceTest {
         IllegalStateException failure = new IllegalStateException("falha simulada");
         doThrow(failure).when(accountRepository).insert(any());
 
-        assertThatThrownBy(() -> service.register(validCommand())).isSameAs(failure);
+        assertThatThrownBy(() -> service.register(ADMIN, validCommand())).isSameAs(failure);
 
         assertThat(transactionRunner.events()).containsExactly("begin", "employee.saveNew@tx", "rollback");
         verify(idGenerator, times(1)).next();
@@ -338,7 +361,7 @@ class RegisterEmployeeServiceTest {
         when(accountRepository.existsById(ID_2)).thenReturn(false);
         saveNewReturnsItsArgument();
 
-        Employee result = service.register(validCommand());
+        Employee result = service.register(ADMIN, validCommand()).employee();
 
         assertThat(result.id()).isEqualTo(ID_2);
         verify(idGenerator, times(2)).next();
@@ -358,7 +381,7 @@ class RegisterEmployeeServiceTest {
             return null;
         }).when(accountRepository).insert(any());
 
-        Employee result = service.register(validCommand());
+        Employee result = service.register(ADMIN, validCommand()).employee();
 
         assertThat(result.id()).isEqualTo(ID_2);
         verify(idGenerator, times(2)).next();
@@ -376,7 +399,7 @@ class RegisterEmployeeServiceTest {
         saveNewReturnsItsArgument();
         doThrow(new AccountIdAlreadyExistsException()).when(accountRepository).insert(any());
 
-        assertThatThrownBy(() -> service.register(validCommand()))
+        assertThatThrownBy(() -> service.register(ADMIN, validCommand()))
             .isInstanceOf(EmployeeIdGenerationException.class);
 
         verify(idGenerator, times(10)).next();
@@ -390,10 +413,122 @@ class RegisterEmployeeServiceTest {
         when(idGenerator.next()).thenReturn(ID_1);
         when(employeeRepository.saveNew(any())).thenThrow(new EmailAlreadyInUseException());
 
-        assertThatThrownBy(() -> service.register(validCommand())).isInstanceOf(EmailAlreadyInUseException.class);
+        assertThatThrownBy(() -> service.register(ADMIN, validCommand())).isInstanceOf(EmailAlreadyInUseException.class);
 
         verify(idGenerator, times(1)).next();
         verify(accountRepository, never()).insert(any());
         assertThat(transactionRunner.events()).containsExactly("begin", "rollback");
+    }
+
+    // ---- Spec 003: autorização (R003-06) e senha temporária (R003-07) ----
+
+    private static RegisterEmployeeCommand command(String department, Role role) {
+        return new RegisterEmployeeCommand("Ana Souza", "ana.souza@itau-unibanco.com.br", department, role);
+    }
+
+    // R003-03 CA-04, R003-06 CA-01, CA-03: criação proibida -> 403 antes de consultar o e-mail; nada é gerado nem gravado
+    @Test
+    void forbiddenCreationThrowsBeforeEmailCheck() {
+        when(departmentRepository.existsByName(any())).thenReturn(true);
+        AuthenticatedUser teamMember = TestActors.employee("100000001", Role.TEAM_MEMBER, TestActors.TECNOLOGIA);
+        AuthenticatedUser coord = TestActors.employee("200000001", Role.COORD, TestActors.TECNOLOGIA);
+        AuthenticatedUser manager = TestActors.employee("300000001", Role.MANAGER, TestActors.TECNOLOGIA);
+
+        assertThatThrownBy(() -> service.register(teamMember, command("Tecnologia", Role.TEAM_MEMBER)))
+            .isInstanceOf(EmployeeOperationForbiddenException.class);
+        assertThatThrownBy(() -> service.register(coord, command("Tecnologia", Role.COORD)))
+            .isInstanceOf(EmployeeOperationForbiddenException.class);
+        assertThatThrownBy(() -> service.register(manager, command("Arquitetura", Role.MANAGER)))
+            .isInstanceOf(EmployeeOperationForbiddenException.class);
+
+        verify(employeeRepository, never()).existsByEmail(any());
+        verifyNoInteractions(idGenerator, temporaryPasswordGenerator, passwordHasher, accountRepository);
+        verify(employeeRepository, never()).saveNew(any());
+        assertThat(transactionRunner.events()).isEmpty();
+    }
+
+    // R003-06 CA-02, CA-03: COORD cria só TEAM_MEMBER no próprio departamento
+    @Test
+    void coordCreatesTeamMemberOnlyInOwnDepartment() {
+        when(departmentRepository.existsByName(any())).thenReturn(true);
+        when(employeeRepository.existsByEmail(any())).thenReturn(false);
+        when(idGenerator.next()).thenReturn(ID_1);
+        saveNewReturnsItsArgument();
+        AuthenticatedUser coord = TestActors.employee("200000001", Role.COORD, TestActors.TECNOLOGIA);
+
+        Employee created = service.register(coord, command("Tecnologia", Role.TEAM_MEMBER)).employee();
+        assertThat(created.role()).isEqualTo(Role.TEAM_MEMBER);
+        assertThat(created.department()).isEqualTo(TestActors.TECNOLOGIA);
+
+        assertThatThrownBy(() -> service.register(coord, command("Arquitetura", Role.TEAM_MEMBER)))
+            .isInstanceOf(EmployeeOperationForbiddenException.class);
+        assertThatThrownBy(() -> service.register(coord, command("Tecnologia", Role.MANAGER)))
+            .isInstanceOf(EmployeeOperationForbiddenException.class);
+        verify(employeeRepository, times(1)).saveNew(any());
+    }
+
+    // R003-07 CA-05: a conta nasce com o hash da senha temporária, troca obrigatória e sem tentativas
+    @Test
+    void savesAccountWithTemporaryPasswordHashAndRequiredChange() {
+        departmentAndEmailAreFree();
+        when(idGenerator.next()).thenReturn(ID_1);
+        recordWrites();
+
+        service.register(ADMIN, validCommand());
+
+        ArgumentCaptor<Account> account = ArgumentCaptor.forClass(Account.class);
+        verify(accountRepository).insert(account.capture());
+        assertThat(account.getValue().id()).isEqualTo(ID_1);
+        assertThat(account.getValue().type()).isEqualTo(AccountType.EMPLOYEE);
+        assertThat(account.getValue().passwordHash()).contains(TEMPORARY_HASH);
+        assertThat(account.getValue().passwordChangeRequired()).isTrue();
+        assertThat(account.getValue().failedAttempts()).isZero();
+        assertThat(account.getValue().lockedUntil()).isEmpty();
+        verify(passwordHasher).hash(TEMPORARY.value());
+        assertThat(transactionRunner.events())
+            .containsExactly("begin", "employee.saveNew@tx", "account.insert@tx", "commit");
+    }
+
+    // R003-07 CA-01: o resultado traz o registro gravado e a senha temporária gerada (em texto, só aqui)
+    @Test
+    void returnsGeneratedTemporaryPassword() {
+        departmentAndEmailAreFree();
+        when(idGenerator.next()).thenReturn(ID_1);
+        saveNewReturnsItsArgument();
+
+        EmployeeWithTemporaryPassword result = service.register(ADMIN, validCommand());
+
+        assertThat(result.temporaryPassword()).isSameAs(TEMPORARY);
+        assertThat(result.employee().id()).isEqualTo(ID_1);
+        assertThat(result.toString()).doesNotContain(TEMPORARY.value());
+    }
+
+    // Design 003: senha gerada e com hash uma única vez, depois da política e do e-mail, mesmo com novas tentativas
+    @Test
+    void generatesAndHashesOnlyAfterAuthorizationAndEmailCheck() {
+        when(departmentRepository.existsByName("Tecnologia")).thenReturn(true);
+        when(employeeRepository.existsByEmail(any())).thenReturn(true);
+
+        assertThatThrownBy(() -> service.register(ADMIN, validCommand()))
+            .isInstanceOf(EmailAlreadyInUseException.class);
+        verifyNoInteractions(temporaryPasswordGenerator, passwordHasher);
+        clearInvocations(employeeRepository);
+
+        when(employeeRepository.existsByEmail(any())).thenReturn(false);
+        when(idGenerator.next()).thenReturn(ID_1, ID_2);
+        when(employeeRepository.existsById(ID_1)).thenReturn(true);
+        saveNewReturnsItsArgument();
+
+        service.register(ADMIN, validCommand());
+
+        verify(temporaryPasswordGenerator, times(1)).generate();
+        verify(passwordHasher, times(1)).hash(TEMPORARY.value());
+        verify(idGenerator, times(2)).next();
+        InOrder order = inOrder(employeeRepository, temporaryPasswordGenerator, passwordHasher, idGenerator);
+        order.verify(employeeRepository).existsByEmail(any());
+        order.verify(temporaryPasswordGenerator).generate();
+        order.verify(passwordHasher).hash(TEMPORARY.value());
+        order.verify(idGenerator).next();
+        assertThat(transactionRunner.events()).containsExactly("begin", "commit");
     }
 }

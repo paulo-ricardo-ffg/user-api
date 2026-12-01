@@ -1,7 +1,9 @@
 package com.user.userapi.adapter.in.web;
 
 import com.user.userapi.adapter.in.web.validation.KnownDepartment;
+import com.user.userapi.application.account.AuthenticatedUser;
 import com.user.userapi.application.employee.EmployeeSearchCriteria;
+import com.user.userapi.application.employee.EmployeeWithTemporaryPassword;
 import com.user.userapi.application.employee.PageQuery;
 import com.user.userapi.application.employee.PageResult;
 import com.user.userapi.application.employee.RegisterEmployeeCommand;
@@ -29,10 +31,12 @@ import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -81,11 +85,11 @@ public class EmployeeController {
     @Operation(summary = "Cadastra um funcionário",
         description = "Cria um funcionário ativo. A funcional (id) é gerada pelo sistema; qualquer propriedade "
             + "além de name, email, department e role (inclusive id e status) é rejeitada com 400.")
-    @ApiResponse(responseCode = "201", description = "Funcionário cadastrado",
+    @ApiResponse(responseCode = "201", description = "Funcionário cadastrado, com a senha temporária",
         headers = @Header(name = HttpHeaders.LOCATION, description = "Caminho relativo do recurso criado",
             schema = @Schema(type = "string", example = "/employees/123456789")),
         content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-            schema = @Schema(implementation = EmployeeResponse.class)))
+            schema = @Schema(implementation = EmployeeWithTemporaryPasswordResponse.class)))
     @ApiResponse(responseCode = "400",
         description = "Validação, JSON malformado ou propriedade não permitida (lista em errors)",
         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
@@ -98,11 +102,15 @@ public class EmployeeController {
     @ApiResponse(responseCode = "500", description = "Erro interno genérico",
         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<EmployeeResponse> create(@Valid @RequestBody CreateEmployeeRequest request) {
-        Employee employee = registerEmployeeUseCase.register(new RegisterEmployeeCommand(
+    public ResponseEntity<EmployeeWithTemporaryPasswordResponse> create(
+        @Parameter(hidden = true) @AuthenticationPrincipal AuthenticatedUser actor,
+        @Valid @RequestBody CreateEmployeeRequest request) {
+        EmployeeWithTemporaryPassword result = registerEmployeeUseCase.register(actor, new RegisterEmployeeCommand(
             request.name(), request.email(), request.department(), Role.valueOf(request.role())));
-        return ResponseEntity.created(URI.create(PATH + "/" + employee.id().value()))
-            .body(EmployeeResponse.from(employee));
+        // A senha temporária aparece só nesta resposta, que não pode ficar em cache (R003-07 CA-01, R003-18 CA-01).
+        return ResponseEntity.created(URI.create(PATH + "/" + result.employee().id().value()))
+            .cacheControl(CacheControl.noStore())
+            .body(EmployeeWithTemporaryPasswordResponse.from(result));
     }
 
     @Operation(summary = "Lista funcionários",
@@ -131,6 +139,8 @@ public class EmployeeController {
         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping
     public ResponseEntity<List<EmployeeResponse>> list(
+        @Parameter(hidden = true) @AuthenticationPrincipal AuthenticatedUser actor,
+
         @Parameter(description = "Nome contém (sem diferenciar maiúsculas e minúsculas), até 100 caracteres")
         @RequestParam(name = "name", required = false)
         @Size(max = 100, message = "O filtro de nome deve ter no máximo 100 caracteres.")
@@ -166,7 +176,7 @@ public class EmployeeController {
 
         @Parameter(hidden = true) HttpServletRequest request) {
 
-        PageResult<Employee> result = listEmployeesUseCase.list(
+        PageResult<Employee> result = listEmployeesUseCase.list(actor,
             new EmployeeSearchCriteria(name, email, department, role, status), new PageQuery(page, size));
 
         // Caminho fixo da rota, e não request.getRequestURI(): parâmetros de matriz ou outra grafia do caminho
@@ -192,8 +202,9 @@ public class EmployeeController {
         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deactivate(
+        @Parameter(hidden = true) @AuthenticationPrincipal AuthenticatedUser actor,
         @Parameter(description = "Funcional (9 dígitos)", example = "123456789") @PathVariable("id") String id) {
-        deactivateEmployeeUseCase.deactivate(id);
+        deactivateEmployeeUseCase.deactivate(actor, id);
         return ResponseEntity.noContent().build();
     }
 

@@ -10,6 +10,8 @@ import com.user.userapi.application.account.SessionNoLongerValidException;
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
 import com.user.userapi.application.employee.EmployeeConcurrentUpdateException;
 import com.user.userapi.application.employee.EmployeeNotFoundException;
+import com.user.userapi.application.employee.EmployeeOperationForbiddenException;
+import com.user.userapi.domain.employee.EmployeeAlreadyActiveException;
 import com.user.userapi.domain.employee.EmployeeAlreadyInactiveException;
 import com.user.userapi.domain.employee.InvalidEmployeeDataException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -73,6 +75,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     static final String REFRESH_FAILED_DETAIL = "Sessão inválida ou expirada. Faça login novamente.";
     static final String SESSION_INVALID_DETAIL = "Autenticação ausente, inválida ou expirada.";
     static final String FORBIDDEN_TITLE = "Acesso negado";
+    static final String POLICY_FORBIDDEN_DETAIL = "Você não tem permissão para esta operação.";
+    static final String ALREADY_ACTIVE_DETAIL = "O funcionário já está ativo.";
     static final String REFRESH_PASSWORD_CHANGE_DETAIL =
         "A troca de senha é obrigatória. Faça login novamente e troque a senha.";
     static final String CURRENT_PASSWORD_FIELD = "currentPassword";
@@ -204,6 +208,21 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(EmployeeConcurrentUpdateException.class)
     ResponseEntity<ProblemDetail> handleConcurrentUpdate(EmployeeConcurrentUpdateException ex) {
         return respond(problem(HttpStatus.CONFLICT, CONFLICT_TITLE, CONCURRENT_UPDATE_DETAIL));
+    }
+
+    /**
+     * A política de autorização negou a operação (R003-19 CA-01): texto genérico (Dúvida 7), distinto do 403 de
+     * troca obrigatória de senha, sem dados do alvo nem da regra.
+     */
+    @ExceptionHandler(EmployeeOperationForbiddenException.class)
+    ResponseEntity<ProblemDetail> handlePolicyForbidden(EmployeeOperationForbiddenException ex) {
+        return respond(problem(HttpStatus.FORBIDDEN, FORBIDDEN_TITLE, POLICY_FORBIDDEN_DETAIL));
+    }
+
+    /** Reativação de um funcionário que já está ativo (R003-12 CA-03, R003-19 CA-03). */
+    @ExceptionHandler(EmployeeAlreadyActiveException.class)
+    ResponseEntity<ProblemDetail> handleAlreadyActive(EmployeeAlreadyActiveException ex) {
+        return respond(problem(HttpStatus.CONFLICT, CONFLICT_TITLE, ALREADY_ACTIVE_DETAIL));
     }
 
     // ---- Autenticação (spec 002): textos fixos, nunca a mensagem da exceção (R002-24 CA-01) ----

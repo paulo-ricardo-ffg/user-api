@@ -200,6 +200,33 @@ class SessionPersistenceAdapterIT {
         assertThat(otherAccount.isActiveAt(NOW.plusSeconds(120))).isTrue();
     }
 
+    // Spec 003, R003-13 CA-03: a V4 aceita o motivo PASSWORD_RESET na revogação de todas as sessões da conta
+    @Test
+    void passwordResetReasonIsAccepted() {
+        Session first = openSession(ACCOUNT_A, NOW);
+        Session second = openSession(ACCOUNT_A, NOW.plusSeconds(1));
+        Session other = openSession(ACCOUNT_B, NOW);
+
+        int revoked = adapter.revokeAllActiveByAccount(ACCOUNT_A, RevocationReason.PASSWORD_RESET,
+            NOW.plusSeconds(30));
+
+        assertThat(revoked).isEqualTo(2);
+        for (Session session : List.of(first, second)) {
+            Session stored = adapter.findById(session.id()).orElseThrow();
+            assertThat(stored.revokedAt()).contains(NOW.plusSeconds(30));
+            assertThat(stored.revocationReason()).contains(RevocationReason.PASSWORD_RESET);
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT revocation_reason FROM sessions WHERE id = ?", String.class,
+            first.id().value())).isEqualTo("PASSWORD_RESET");
+        assertThat(adapter.findById(other.id()).orElseThrow().isRevoked()).isFalse();
+        // A restrição continua recusando motivos desconhecidos
+        assertThatThrownBy(() -> jdbcTemplate.update(
+            "UPDATE sessions SET revoked_at = ?, revocation_reason = 'UNKNOWN' WHERE id = ?",
+            Timestamp.from(NOW.plusSeconds(40)), other.id().value()))
+            .isInstanceOf(DataIntegrityViolationException.class)
+            .hasMessageContaining("ck_sessions_revocation_reason");
+    }
+
     // R002-13 CA-01: duas transações marcam o mesmo token; a segunda espera o lock de linha e afeta 0 linhas
     @Test
     void markUsedSucceedsOnlyOnceAcrossConcurrentTransactions() throws Exception {

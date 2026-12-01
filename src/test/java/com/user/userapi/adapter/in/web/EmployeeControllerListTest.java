@@ -77,8 +77,8 @@ class EmployeeControllerListTest {
     }
 
     private void listReturns(List<Employee> items, long total) {
-        when(listEmployeesUseCase.list(any(), any())).thenAnswer(inv -> {
-            PageQuery page = inv.getArgument(1);
+        when(listEmployeesUseCase.list(any(), any(), any())).thenAnswer(inv -> {
+            PageQuery page = inv.getArgument(2);
             return new PageResult<>(items, total, page.page(), page.size());
         });
     }
@@ -114,8 +114,9 @@ class EmployeeControllerListTest {
             .andExpect(header().string("Link", not(containsString("rel=\"next\""))))
             .andExpect(header().string("Link", not(containsString("rel=\"prev\""))));
 
-        verify(listEmployeesUseCase).list(new EmployeeSearchCriteria(null, null, null, null, EmployeeStatus.ACTIVE),
-            new PageQuery(0, 20));
+        // O ator autenticado (relido pela cadeia de segurança) chega ao caso de uso (design 003)
+        verify(listEmployeesUseCase).list(eq(WebSecurityTestConfiguration.ADMIN),
+            eq(new EmployeeSearchCriteria(null, null, null, null, EmployeeStatus.ACTIVE)), eq(new PageQuery(0, 20)));
     }
 
     // R001-09 CA-02
@@ -154,9 +155,9 @@ class EmployeeControllerListTest {
             .andExpect(header().string("X-Page", "2"))
             .andExpect(header().string("X-Page-Size", "5"));
 
-        verify(listEmployeesUseCase).list(
-            new EmployeeSearchCriteria("sou", "ANA", "Tecnologia", Role.COORD, EmployeeStatus.INACTIVE),
-            new PageQuery(2, 5));
+        verify(listEmployeesUseCase).list(eq(WebSecurityTestConfiguration.ADMIN),
+            eq(new EmployeeSearchCriteria("sou", "ANA", "Tecnologia", Role.COORD, EmployeeStatus.INACTIVE)),
+            eq(new PageQuery(2, 5)));
     }
 
     // R001-10 CA-02: 45 itens, page=1&size=20 -> first/prev/next/last preservando os filtros
@@ -186,7 +187,7 @@ class EmployeeControllerListTest {
         mockMvc.perform(get("/employees").param("size", "100"))
             .andExpect(status().isOk())
             .andExpect(header().string("X-Page-Size", "100"));
-        verify(listEmployeesUseCase).list(any(), eq(new PageQuery(0, 100)));
+        verify(listEmployeesUseCase).list(any(), any(), eq(new PageQuery(0, 100)));
     }
 
     // R001-09 CA-07: role, status ou departamento inválido -> 400 com o nome do parâmetro
@@ -281,7 +282,7 @@ class EmployeeControllerListTest {
                 "</employees?page=0&size=100>; rel=\"first\", "
                     + "</employees?page=0&size=100>; rel=\"prev\", "
                     + "</employees?page=0&size=100>; rel=\"last\""));
-        verify(listEmployeesUseCase).list(any(), eq(new PageQuery(21474837, 100)));
+        verify(listEmployeesUseCase).list(any(), any(), eq(new PageQuery(21474837, 100)));
     }
 
     // R001-10 CA-03: size acima de 100, abaixo de 1 ou page negativa -> 400

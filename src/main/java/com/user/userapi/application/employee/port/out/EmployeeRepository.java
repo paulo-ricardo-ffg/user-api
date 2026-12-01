@@ -3,6 +3,7 @@ package com.user.userapi.application.employee.port.out;
 import com.user.userapi.application.employee.EmployeeSearchCriteria;
 import com.user.userapi.application.employee.PageQuery;
 import com.user.userapi.application.employee.PageResult;
+import com.user.userapi.domain.authorization.ListingScope;
 import com.user.userapi.domain.employee.Email;
 import com.user.userapi.domain.employee.Employee;
 import com.user.userapi.domain.employee.EmployeeId;
@@ -29,8 +30,13 @@ public interface EmployeeRepository {
      * Atualiza um funcionário existente.
      *
      * @throws com.user.userapi.application.employee.EmployeeConcurrentUpdateException em colisão de versão
+     * @throws com.user.userapi.application.employee.EmailAlreadyInUseException se o novo e-mail já estiver em uso
      */
     Employee update(Employee employee);
 
-    PageResult<Employee> search(EmployeeSearchCriteria criteria, PageQuery page);
+    /**
+     * Busca paginada dos funcionários que atendem aos filtros <b>e</b> estão no alcance do ator. O alcance é
+     * aplicado na própria consulta, antes da paginação e na contagem (R003-04); os filtros nunca o ampliam.
+     */
+    PageResult<Employee> search(EmployeeSearchCriteria criteria, ListingScope scope, PageQuery page);
 }

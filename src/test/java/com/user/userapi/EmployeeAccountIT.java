@@ -14,6 +14,7 @@ import com.user.userapi.support.AuthHttp.Tokens;
 import com.user.userapi.support.TestSecurityProperties;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -137,16 +138,26 @@ class EmployeeAccountIT {
         operator = http.loginOk(fixtures.admin(false));
     }
 
-    // R002-02 CA-01, CA-02
+    // R002-02 CA-01, CA-02; R003-07 CA-01, CA-03, CA-05 (renomeado de
+    // #everyCreatedEmployeeHasEmployeeAccountWithoutUsablePassword: a conta passa a nascer com senha temporária)
     @Test
-    void everyCreatedEmployeeHasEmployeeAccountWithoutUsablePassword() {
-        List<String> created = new ArrayList<>();
+    void everyCreatedEmployeeHasEmployeeAccountWithTemporaryPassword() {
+        Map<String, String> created = new LinkedHashMap<>();
         for (String role : List.of("TEAM_MEMBER", "COORD", "MANAGER")) {
-            created.add(createEmployee("conta." + role.toLowerCase() + "." + suffix(), role));
+            ResponseEntity<String> response = postEmployee(
+                "conta." + role.toLowerCase() + "." + suffix() + ".e2e@itau-unibanco.com.br", role);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+            JsonNode body = http.json(response);
+            String temporaryPassword = body.get("temporaryPassword").asText();
+            SECRETS.add(temporaryPassword);
+            created.put(body.get("id").asText(), temporaryPassword);
         }
 
-        // CA-02: cada cadastro gravou a conta EMPLOYEE junto, sem senha utilizável e com troca obrigatória
-        for (String id : created) {
+        // CA-02 (R003-07 CA-05): cada cadastro gravou a conta EMPLOYEE junto, com o hash BCrypt da senha temporária
+        // (nunca o texto) e troca obrigatória
+        for (Map.Entry<String, String> entry : created.entrySet()) {
+            String id = entry.getKey();
+            String temporaryPassword = entry.getValue();
             assertThat(jdbc.queryForList(
                 "SELECT type, employee_id, password_hash, password_change_required, failed_attempts, locked_until "
                     + "FROM accounts WHERE id = ?", id))
@@ -154,25 +165,30 @@ class EmployeeAccountIT {
                 .satisfies(row -> {
                     assertThat(row.get("type")).isEqualTo("EMPLOYEE");
                     assertThat(row.get("employee_id")).isEqualTo(id);
-                    assertThat(row.get("password_hash")).isNull();
+                    assertThat((String) row.get("password_hash")).matches("\\$2[aby]?\\$10\\$[./A-Za-z0-9]{53}")
+                        .doesNotContain(temporaryPassword);
                     assertThat(row.get("password_change_required")).isEqualTo(true);
                     assertThat(row.get("failed_attempts")).isEqualTo(0);
                     assertThat(row.get("locked_until")).isNull();
                 });
-            // Nenhuma senha permite login: o 401 uniforme, sem sessão e sem contar tentativa
+            // Outras senhas não permitem login: o 401 uniforme, sem sessão
             for (String password : List.of("", "Senha-Ficticia-" + UUID.randomUUID(), id)) {
                 ResponseEntity<String> login = http.login(id, password);
                 assertThat(login.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
                 assertThat(http.json(login).get("detail").asText()).isEqualTo("Funcional ou senha inválidos.");
             }
             assertThat(fixtures.sessionCount(id)).isZero();
+            // R003-07 CA-03: a senha temporária permite login, sujeito à troca obrigatória (e zera as tentativas)
+            Tokens tokens = http.loginOk(id, temporaryPassword);
+            assertThat(tokens.passwordChangeRequired()).isTrue();
             assertThat(fixtures.failedAttempts(id)).isZero();
         }
+        List<String> createdIds = new ArrayList<>(created.keySet());
 
         // CA-02 (ou nenhum dos dois): cadastro recusado (e-mail repetido) não deixa conta órfã
         int accountsBefore = jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class);
         String duplicated = jdbc.queryForObject("SELECT email FROM employees WHERE id = ?", String.class,
-            created.get(0));
+            createdIds.get(0));
         assertThat(postEmployee(duplicated, "COORD").getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class)).isEqualTo(accountsBefore);
 

@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.user.userapi.application.account.TemporaryPassword;
+import com.user.userapi.application.employee.EmployeeWithTemporaryPassword;
 import com.user.userapi.application.employee.RegisterEmployeeCommand;
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
@@ -66,11 +68,11 @@ class EmployeeControllerConfiguredDomainTest {
     // R001-04 CA-04: um e-mail do domínio configurado é aceito
     @Test
     void acceptsEmailOfConfiguredDomain() throws Exception {
-        when(registerEmployeeUseCase.register(any())).thenAnswer(inv -> {
-            RegisterEmployeeCommand command = inv.getArgument(0);
-            return Employee.register(EmployeeId.of("123456789"), command.name(),
+        when(registerEmployeeUseCase.register(any(), any())).thenAnswer(inv -> {
+            RegisterEmployeeCommand command = inv.getArgument(1);
+            return new EmployeeWithTemporaryPassword(Employee.register(EmployeeId.of("123456789"), command.name(),
                 Email.of(command.email(), "example.com"), new Department(command.department()), command.role(),
-                WebTestSupport.NOW);
+                WebTestSupport.NOW), new TemporaryPassword("TemporariaFicticia20"));
         });
 
         mockMvc.perform(post("/employees").contentType(MediaType.APPLICATION_JSON).content(body("ana@example.com")))

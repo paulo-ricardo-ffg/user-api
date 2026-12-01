@@ -2,7 +2,9 @@ package com.user.userapi.adapter.in.web;
 
 import static com.user.userapi.adapter.in.web.WebTestSupport.expectProblem;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -65,7 +67,7 @@ class EmployeeControllerDeleteTest {
             .andExpect(status().isNoContent())
             .andExpect(content().string(""));
 
-        verify(deactivateEmployeeUseCase).deactivate("123456789");
+        verify(deactivateEmployeeUseCase).deactivate(eq(WebSecurityTestConfiguration.ADMIN), eq("123456789"));
     }
 
     // R001-11 CA-02: funcionário inexistente -> 404. O caso inativo é coberto abaixo: nesta camada o caso de uso
@@ -73,7 +75,7 @@ class EmployeeControllerDeleteTest {
     // exceção de domínio, se um dia escapar, deve produzir a resposta idêntica.
     @Test
     void returns404WhenMissing() throws Exception {
-        doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate("123456789");
+        doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate(any(), eq("123456789"));
 
         expectProblem(mockMvc.perform(delete("/employees/{id}", "123456789")), 404);
     }
@@ -81,8 +83,8 @@ class EmployeeControllerDeleteTest {
     // R001-11 CA-02: já inativo (exceção de domínio, se um dia escapar) -> exatamente o mesmo 404 de "inexistente"
     @Test
     void returns404WhenDomainReportsAlreadyInactive() throws Exception {
-        doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate("111111111");
-        doThrow(new EmployeeAlreadyInactiveException()).when(deactivateEmployeeUseCase).deactivate("123456789");
+        doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate(any(), eq("111111111"));
+        doThrow(new EmployeeAlreadyInactiveException()).when(deactivateEmployeeUseCase).deactivate(any(), eq("123456789"));
 
         ResultActions missing = mockMvc.perform(delete("/employees/{id}", "111111111"));
         ResultActions inactive = mockMvc.perform(delete("/employees/{id}", "123456789"));
@@ -100,16 +102,16 @@ class EmployeeControllerDeleteTest {
     @ParameterizedTest
     @ValueSource(strings = {"abc", "12345678", "1234567890", "012345678", "12345678a"})
     void returns404ForInvalidFormat(String id) throws Exception {
-        doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate(id);
+        doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate(any(), eq(id));
 
         expectProblem(mockMvc.perform(delete("/employees/{id}", id)), 404);
-        verify(deactivateEmployeeUseCase).deactivate(id);
+        verify(deactivateEmployeeUseCase).deactivate(eq(WebSecurityTestConfiguration.ADMIN), eq(id));
     }
 
     // R001-11 CA-05
     @Test
     void returns409OnConcurrentUpdate() throws Exception {
-        doThrow(new EmployeeConcurrentUpdateException()).when(deactivateEmployeeUseCase).deactivate("123456789");
+        doThrow(new EmployeeConcurrentUpdateException()).when(deactivateEmployeeUseCase).deactivate(any(), eq("123456789"));
 
         expectProblem(mockMvc.perform(delete("/employees/{id}", "123456789")), 409);
     }

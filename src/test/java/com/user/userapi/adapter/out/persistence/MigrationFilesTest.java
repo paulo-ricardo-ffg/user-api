@@ -20,6 +20,15 @@ class MigrationFilesTest {
     private static final String V1 = "/db/migration/V1__create_departments_and_employees.sql";
     private static final String V2 = "/db/migration/V2__create_accounts_and_sessions.sql";
     private static final String V3 = "/db/migration/V3__fix_accounts_employee_link_check.sql";
+    private static final String V4 = "/db/migration/V4__add_password_reset_revocation_reason.sql";
+
+    /**
+     * SHA-256 da V3 no commit 865e3c0, com quebras de linha normalizadas para LF. Obtido com
+     * {@code git show 865e3c0:src/main/resources/db/migration/V3__fix_accounts_employee_link_check.sql | tr -d '\r'
+     * | sha256sum}.
+     */
+    private static final String V3_SHA256_AT_865E3C0 =
+        "d34c9060a992b90a69217e4984b9dc559a564bad598a9be019d4bf1c9f9002b2";
 
     /**
      * SHA-256 da V2 no commit 06577f6, com quebras de linha normalizadas para LF. Obtido com
@@ -82,6 +91,24 @@ class MigrationFilesTest {
         assertThat(INSERT.matcher(withoutComments.toLowerCase(Locale.ROOT)).find()).isFalse();
     }
 
+    // Spec 003, regra das migrations: a V3, já commitada, não é editada; a mudança do motivo de revogação entra na V4
+    @Test
+    void v3IsUnchangedSince865e3c0() throws IOException, NoSuchAlgorithmException {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(read(V3).getBytes(StandardCharsets.UTF_8));
+
+        assertThat(HexFormat.of().formatHex(digest)).isEqualTo(V3_SHA256_AT_865E3C0);
+    }
+
+    // Spec 003 (R003-13): a V4 só recria a restrição do motivo de revogação; não insere nem altera dados
+    @Test
+    void v4HasNoInsert() throws IOException {
+        String withoutComments = withoutComments(read(V4));
+        String lower = withoutComments.toLowerCase(Locale.ROOT);
+
+        assertThat(withoutComments).contains("ck_sessions_revocation_reason", "'PASSWORD_RESET'", "'EMPLOYEE_DEACTIVATED'");
+        assertThat(INSERT.matcher(lower).find()).isFalse();
+        assertThat(Pattern.compile("\\b(update|delete)\\b").matcher(lower).find()).isFalse();
+    }
     private static String withoutComments(String sql) {
         return LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(sql).replaceAll(" ")).replaceAll(" ");
     }

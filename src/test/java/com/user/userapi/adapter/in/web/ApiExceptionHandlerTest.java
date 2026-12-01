@@ -3,8 +3,11 @@ package com.user.userapi.adapter.in.web;
 import static com.user.userapi.adapter.in.web.WebTestSupport.GENERIC_500_DETAIL;
 import static com.user.userapi.adapter.in.web.WebTestSupport.expectBadRequest;
 import static com.user.userapi.adapter.in.web.WebTestSupport.expectProblem;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -15,6 +18,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.user.userapi.application.employee.EmailAlreadyInUseException;
 import com.user.userapi.application.employee.EmployeeIdAlreadyExistsException;
 import com.user.userapi.application.employee.EmployeeNotFoundException;
+import com.user.userapi.application.employee.EmployeeOperationForbiddenException;
+import com.user.userapi.domain.employee.EmployeeAlreadyActiveException;
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
 import com.user.userapi.application.employee.port.in.ListEmployeesUseCase;
@@ -82,7 +87,7 @@ class ApiExceptionHandlerTest {
     @ParameterizedTest
     @MethodSource("unexpectedErrors")
     void unexpectedErrorReturnsGeneric500WithoutInternals(RuntimeException error) throws Exception {
-        when(listEmployeesUseCase.list(any(), any())).thenThrow(error);
+        when(listEmployeesUseCase.list(any(), any(), any())).thenThrow(error);
 
         ResultActions result = mockMvc.perform(get("/employees"));
 
@@ -96,7 +101,7 @@ class ApiExceptionHandlerTest {
     // R001-12 CA-01: o 500 genérico também vale para o fluxo do POST
     @Test
     void unexpectedErrorOnPostReturnsGeneric500() throws Exception {
-        when(registerEmployeeUseCase.register(any())).thenThrow(new IllegalStateException("database is down"));
+        when(registerEmployeeUseCase.register(any(), any())).thenThrow(new IllegalStateException("database is down"));
 
         ResultActions result = mockMvc.perform(post("/employees").contentType(MediaType.APPLICATION_JSON)
             .content(VALID_BODY));
@@ -108,7 +113,7 @@ class ApiExceptionHandlerTest {
     // R001-12 CA-01, R001-11 CA-02
     @Test
     void notFoundIsProblemJson() throws Exception {
-        doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate("123456789");
+        doThrow(new EmployeeNotFoundException()).when(deactivateEmployeeUseCase).deactivate(any(), eq("123456789"));
 
         expectProblem(mockMvc.perform(delete("/employees/{id}", "123456789")), 404);
     }
@@ -116,7 +121,7 @@ class ApiExceptionHandlerTest {
     // R001-12 CA-01, R001-05 CA-01
     @Test
     void conflictIsProblemJson() throws Exception {
-        when(registerEmployeeUseCase.register(any())).thenThrow(new EmailAlreadyInUseException());
+        when(registerEmployeeUseCase.register(any(), any())).thenThrow(new EmailAlreadyInUseException());
 
         ResultActions result = mockMvc.perform(post("/employees").contentType(MediaType.APPLICATION_JSON)
             .content(VALID_BODY));
@@ -133,5 +138,44 @@ class ApiExceptionHandlerTest {
 
         expectBadRequest(result);
         result.andExpect(jsonPath("$.errors").doesNotExist());
+    }
+
+    // ---- Spec 003 (T14): 403 da política e 409 de já ativo (R003-19) ----
+
+    /** Textos do 403 de troca obrigatória (cadeia de segurança e refresh), escritos a partir da spec 002. */
+    private static final String MUST_CHANGE_FILTER_DETAIL =
+        "A troca de senha é obrigatória. Use POST /auth/change-password ou faça logout.";
+    private static final String MUST_CHANGE_REFRESH_DETAIL =
+        "A troca de senha é obrigatória. Faça login novamente e troque a senha.";
+
+    // R003-19 CA-01: 403 da política em Problem Details, texto genérico e distinto do 403 de troca obrigatória
+    @Test
+    void policyForbiddenIs403DistinctFromPasswordChange() throws Exception {
+        doThrow(new EmployeeOperationForbiddenException()).when(deactivateEmployeeUseCase)
+            .deactivate(any(), eq("123456789"));
+
+        ResultActions result = mockMvc.perform(delete("/employees/{id}", "123456789"));
+
+        expectProblem(result, 403);
+        result.andExpect(jsonPath("$.title").value("Acesso negado"))
+            .andExpect(jsonPath("$.detail").value("Você não tem permissão para esta operação."))
+            .andExpect(jsonPath("$.detail").value(not(MUST_CHANGE_FILTER_DETAIL)))
+            .andExpect(jsonPath("$.detail").value(not(MUST_CHANGE_REFRESH_DETAIL)))
+            .andExpect(jsonPath("$.detail").value(not(containsString("123456789"))))
+            .andExpect(jsonPath("$.errors").doesNotExist());
+    }
+
+    // R003-12 CA-03, R003-19 CA-03: registro já ativo -> 409 em Problem Details, sem dados de outros registros
+    @Test
+    void alreadyActiveIs409() throws Exception {
+        when(registerEmployeeUseCase.register(any(), any())).thenThrow(new EmployeeAlreadyActiveException());
+
+        ResultActions result = mockMvc.perform(post("/employees").contentType(MediaType.APPLICATION_JSON)
+            .content(VALID_BODY));
+
+        expectProblem(result, 409);
+        result.andExpect(jsonPath("$.title").value("Conflito"))
+            .andExpect(jsonPath("$.detail").value("O funcionário já está ativo."))
+            .andExpect(jsonPath("$.errors").doesNotExist());
     }
 }

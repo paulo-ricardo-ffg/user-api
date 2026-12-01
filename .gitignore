@@ -54,3 +54,6 @@ build/
 ### Sistema operacional ###
 Thumbs.db
 .DS_Store
+
+### Cópias de trabalho dos agentes (Claude Code) ###
+.claude/worktrees/

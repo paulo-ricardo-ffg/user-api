@@ -11,6 +11,7 @@ import com.user.userapi.application.account.port.out.AccountRepository;
 import com.user.userapi.application.account.port.out.PasswordHasher;
 import com.user.userapi.application.account.port.out.RefreshTokenGenerator;
 import com.user.userapi.application.account.port.out.SessionRepository;
+import com.user.userapi.application.account.port.out.TemporaryPasswordGenerator;
 import com.user.userapi.application.account.service.ChangePasswordService;
 import com.user.userapi.application.account.service.CreateFirstAdminService;
 import com.user.userapi.application.account.service.LoadAuthenticatedUserService;
@@ -19,15 +20,23 @@ import com.user.userapi.application.account.service.LogoutService;
 import com.user.userapi.application.account.service.RefreshSessionService;
 import com.user.userapi.application.employee.port.in.DeactivateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.DepartmentQuery;
+import com.user.userapi.application.employee.port.in.GetEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.ListEmployeesUseCase;
+import com.user.userapi.application.employee.port.in.ReactivateEmployeeUseCase;
 import com.user.userapi.application.employee.port.in.RegisterEmployeeUseCase;
+import com.user.userapi.application.employee.port.in.ResetEmployeePasswordUseCase;
+import com.user.userapi.application.employee.port.in.UpdateEmployeeUseCase;
 import com.user.userapi.application.employee.port.out.DepartmentRepository;
 import com.user.userapi.application.employee.port.out.EmployeeIdGenerator;
 import com.user.userapi.application.employee.port.out.EmployeeRepository;
 import com.user.userapi.application.employee.service.DeactivateEmployeeService;
 import com.user.userapi.application.employee.service.DepartmentQueryService;
+import com.user.userapi.application.employee.service.GetEmployeeService;
 import com.user.userapi.application.employee.service.ListEmployeesService;
+import com.user.userapi.application.employee.service.ReactivateEmployeeService;
 import com.user.userapi.application.employee.service.RegisterEmployeeService;
+import com.user.userapi.application.employee.service.ResetEmployeePasswordService;
+import com.user.userapi.application.employee.service.UpdateEmployeeService;
 import com.user.userapi.application.shared.port.out.TransactionRunner;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -58,11 +67,14 @@ public class UseCaseConfiguration {
                                                            AccountRepository accountRepository,
                                                            DepartmentRepository departmentRepository,
                                                            EmployeeIdGenerator employeeIdGenerator,
+                                                           TemporaryPasswordGenerator temporaryPasswordGenerator,
+                                                           PasswordHasher passwordHasher,
                                                            TransactionRunner transactionRunner,
                                                            Clock clock,
                                                            EmployeeProperties employeeProperties) {
         return new RegisterEmployeeService(employeeRepository, accountRepository, departmentRepository,
-            employeeIdGenerator, transactionRunner, clock, employeeProperties.emailDomain());
+            employeeIdGenerator, temporaryPasswordGenerator, passwordHasher, transactionRunner, clock,
+            employeeProperties.emailDomain());
     }
 
     @Bean
@@ -71,10 +83,47 @@ public class UseCaseConfiguration {
     }
 
     @Bean
+    public GetEmployeeUseCase getEmployeeUseCase(EmployeeRepository employeeRepository) {
+        return new GetEmployeeService(employeeRepository);
+    }
+
+    @Bean
+    public UpdateEmployeeUseCase updateEmployeeUseCase(EmployeeRepository employeeRepository,
+                                                       DepartmentRepository departmentRepository,
+                                                       TransactionRunner transactionRunner, Clock clock,
+                                                       EmployeeProperties employeeProperties) {
+        return new UpdateEmployeeService(employeeRepository, departmentRepository, transactionRunner, clock,
+            employeeProperties.emailDomain());
+    }
+
+    @Bean
     public DeactivateEmployeeUseCase deactivateEmployeeUseCase(EmployeeRepository employeeRepository,
                                                                SessionRepository sessionRepository,
                                                                TransactionRunner transactionRunner, Clock clock) {
         return new DeactivateEmployeeService(employeeRepository, sessionRepository, transactionRunner, clock);
+    }
+
+    @Bean
+    public ReactivateEmployeeUseCase reactivateEmployeeUseCase(EmployeeRepository employeeRepository,
+                                                               AccountRepository accountRepository,
+                                                               TemporaryPasswordGenerator temporaryPasswordGenerator,
+                                                               PasswordHasher passwordHasher,
+                                                               TransactionRunner transactionRunner, Clock clock) {
+        return new ReactivateEmployeeService(employeeRepository, accountRepository, temporaryPasswordGenerator,
+            passwordHasher, transactionRunner, clock);
+    }
+
+    @Bean
+    public ResetEmployeePasswordUseCase resetEmployeePasswordUseCase(EmployeeRepository employeeRepository,
+                                                                     AccountRepository accountRepository,
+                                                                     SessionRepository sessionRepository,
+                                                                     TemporaryPasswordGenerator
+                                                                         temporaryPasswordGenerator,
+                                                                     PasswordHasher passwordHasher,
+                                                                     TransactionRunner transactionRunner,
+                                                                     Clock clock) {
+        return new ResetEmployeePasswordService(employeeRepository, accountRepository, sessionRepository,
+            temporaryPasswordGenerator, passwordHasher, transactionRunner, clock);
     }
 
     @Bean
