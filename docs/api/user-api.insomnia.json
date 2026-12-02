@@ -19,6 +19,8 @@
       "name": "Base Environment",
       "data": {
         "base_url": "http://localhost:8080",
+        "actuator_username": "<usuario-tecnico-do-actuator>",
+        "actuator_password": "<senha-tecnica-do-actuator>",
         "admin_id": "<funcional-do-admin-no-log>",
         "admin_password": "<senha-atual-do-admin>",
         "new_password": "<nova-senha-de-12-a-64-caracteres>",
@@ -328,6 +330,7 @@
     {
       "_id": "req_get_default",
       "_type": "request",
+      "description": "Lista funcionarios ativos visiveis para o usuario autenticado, com paginacao REST e autorizacao por cargo e departamento.",
       "parentId": "fld_get",
       "name": "200 - ativos (página 0, tamanho 20)",
       "method": "GET",
@@ -353,6 +356,7 @@
     {
       "_id": "req_get_email",
       "_type": "request",
+      "description": "Filtra funcionarios por trecho do e-mail sem diferenciar maiusculas e minusculas.",
       "parentId": "fld_get",
       "name": "200 - e-mail contém \"ANA\"",
       "method": "GET",
@@ -365,6 +369,7 @@
     {
       "_id": "req_get_dept_role",
       "_type": "request",
+      "description": "Combina filtros exatos de departamento e cargo; demonstra consulta paginada com Spring Data JPA.",
       "parentId": "fld_get",
       "name": "200 - departamento e cargo exatos",
       "method": "GET",
@@ -377,6 +382,7 @@
     {
       "_id": "req_get_inactive",
       "_type": "request",
+      "description": "Consulta funcionarios desativados quando o cargo permite essa visibilidade.",
       "parentId": "fld_get",
       "name": "200 - inativos",
       "method": "GET",
@@ -415,6 +421,7 @@
     {
       "_id": "req_get_400_size",
       "_type": "request",
+      "description": "Demonstra a validacao de parametros de paginacao do endpoint REST.",
       "parentId": "fld_get",
       "name": "400 - size acima de 100",
       "method": "GET",
@@ -427,6 +434,7 @@
     {
       "_id": "req_get_400_role",
       "_type": "request",
+      "description": "Demonstra a validacao do enum de cargo: ADMIN e uma conta de autenticacao, nao um cargo de funcionario.",
       "parentId": "fld_get",
       "name": "400 - cargo inválido (ADMIN)",
       "method": "GET",
@@ -703,6 +711,7 @@
     {
       "_id": "req_api_docs",
       "_type": "request",
+      "description": "Contrato OpenAPI gerado pelo springdoc, com rotas, modelos, respostas e esquema Bearer JWT.",
       "parentId": "fld_docs",
       "name": "200 - OpenAPI (JSON)",
       "method": "GET",
@@ -711,6 +720,108 @@
       "headers": [],
       "parameters": [],
       "authentication": {}
+    },
+    {
+      "_id": "req_swagger_ui",
+      "_type": "request",
+      "parentId": "fld_docs",
+      "name": "200 - Swagger UI",
+      "description": "PÃ¡gina HTML da documentaÃ§Ã£o interativa; pÃºblica e destinada ao navegador.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/swagger-ui.html",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "fld_actuator",
+      "_type": "request_group",
+      "parentId": "wrk_userapi",
+      "name": "7. Actuator",
+      "description": "Health pÃºblico. Info e mÃ©tricas exigem HTTP Basic com actuator_username e actuator_password; nÃ£o usam Bearer JWT.",
+      "authentication": {}
+    },
+    {
+      "_id": "req_actuator_health",
+      "_type": "request",
+      "parentId": "fld_actuator",
+      "name": "200 - health pÃºblico",
+      "description": "Sem autenticaÃ§Ã£o. Retorna somente o status pÃºblico (UP ou DOWN).",
+      "method": "GET",
+      "url": "{{ _.base_url }}/actuator/health",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {}
+    },
+    {
+      "_id": "req_actuator_root",
+      "_type": "request",
+      "parentId": "fld_actuator",
+      "name": "200 - links do Actuator (Basic)",
+      "description": "Exige credencial tÃ©cnica HTTP Basic e lista os links dos endpoints expostos.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/actuator",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {
+        "type": "basic",
+        "username": "{{ _.actuator_username }}",
+        "password": "{{ _.actuator_password }}"
+      }
+    },
+    {
+      "_id": "req_actuator_info",
+      "_type": "request",
+      "parentId": "fld_actuator",
+      "name": "200 - info (Basic)",
+      "description": "Exige credencial tÃ©cnica HTTP Basic. Preencha actuator_username e actuator_password no ambiente.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/actuator/info",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {
+        "type": "basic",
+        "username": "{{ _.actuator_username }}",
+        "password": "{{ _.actuator_password }}"
+      }
+    },
+    {
+      "_id": "req_actuator_metrics",
+      "_type": "request",
+      "parentId": "fld_actuator",
+      "name": "200 - metrics (Basic)",
+      "description": "Exige credencial tÃ©cnica HTTP Basic. Lista os nomes das mÃ©tricas disponÃ­veis.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/actuator/metrics",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {
+        "type": "basic",
+        "username": "{{ _.actuator_username }}",
+        "password": "{{ _.actuator_password }}"
+      }
+    },
+    {
+      "_id": "req_actuator_metric_detail",
+      "_type": "request",
+      "parentId": "fld_actuator",
+      "name": "200 - detalhe de uma mÃ©trica (Basic)",
+      "description": "Exige credencial tÃ©cnica HTTP Basic. Troque o nome pela mÃ©trica retornada por /actuator/metrics.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/actuator/metrics/jvm.memory.used",
+      "body": {},
+      "headers": [],
+      "parameters": [],
+      "authentication": {
+        "type": "basic",
+        "username": "{{ _.actuator_username }}",
+        "password": "{{ _.actuator_password }}"
+      }
     }
   ]
 }
