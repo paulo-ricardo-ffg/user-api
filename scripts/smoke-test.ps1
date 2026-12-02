@@ -25,7 +25,7 @@
     de /employees (R003-16) e porta da aplicação em todas as interfaces (R003-20).
     As senhas temporárias lidas das respostas nunca são impressas; entram na busca nos logs.
 
-    Credenciais do banco: o script NÃO tem valor embutido. Exige POSTGRES_USER e POSTGRES_PASSWORD no
+    Credenciais do banco: o script NÃO tem valor embutido. Exige DB_USERNAME e DB_PASSWORD no
     ambiente da sessão (valores fictícios). Não lê nem cria o arquivo .env.
 
     Segredos da autenticação: o script gera a cada execução, só em memória, uma chave RSA de 3072 bits
@@ -41,7 +41,7 @@
     -KeepRunning seja informado.
 
 .EXAMPLE
-    $env:POSTGRES_USER='smoke_user'; $env:POSTGRES_PASSWORD='smoke-fake-pass-123'
+    $env:DB_USERNAME='smoke_user'; $env:DB_PASSWORD='smoke-fake-pass-123'
     $env:APP_PORT='18080'; $env:DB_HOST_PORT='15432'
     .\scripts\smoke-test.ps1 -ProjectName userapi-smoke
 #>
@@ -60,8 +60,8 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $ComposeFile = Join-Path $RepoRoot 'docker-compose.yml'
 
-if ([string]::IsNullOrWhiteSpace($env:POSTGRES_USER) -or [string]::IsNullOrWhiteSpace($env:POSTGRES_PASSWORD)) {
-    Write-Host 'ERRO: defina POSTGRES_USER e POSTGRES_PASSWORD no ambiente da sessão (valores fictícios).'
+if ([string]::IsNullOrWhiteSpace($env:DB_USERNAME) -or [string]::IsNullOrWhiteSpace($env:DB_PASSWORD)) {
+    Write-Host 'ERRO: defina DB_USERNAME e DB_PASSWORD no ambiente da sessão (valores fictícios).'
     exit 2
 }
 # Valores não sensíveis: padrão explícito no processo para não depender de um .env eventual.
@@ -115,7 +115,7 @@ function Invoke-Psql {
     param([string]$Sql, [switch]$Formatted)
     # -At (sem alinhamento, só tuplas) para consultas; -Formatted mantém rodapés como "Indexes:" do \d.
     $modeArgs = if ($Formatted) { @('-P', 'pager=off') } else { @('-At') }
-    $out = Invoke-Compose -Arguments (@('exec', '-T', 'db', 'psql', '-U', $env:POSTGRES_USER, '-d', $env:POSTGRES_DB) + $modeArgs + @('-c', $Sql))
+    $out = Invoke-Compose -Arguments (@('exec', '-T', 'db', 'psql', '-U', $env:DB_USERNAME, '-d', $env:POSTGRES_DB) + $modeArgs + @('-c', $Sql))
     # Vírgula: impede que o PowerShell desenrole um array de um elemento em escalar.
     return , @($out | ForEach-Object { "$_" })
 }
@@ -1024,7 +1024,7 @@ try {
     Write-Check '13.' "logs não contêm '@$Domain'" ($emailHits -eq 0) "ocorrências: $emailHits"
     $smokeHits = [regex]::Matches($finalLog, 'smoke\.(e\d{2}|paralelo|troca|s3)', 'IgnoreCase').Count
     Write-Check '13.' 'logs não contêm a parte local dos e-mails cadastrados' ($smokeHits -eq 0) "ocorrências: $smokeHits"
-    $pwdHit = $finalLog.Contains($env:POSTGRES_PASSWORD)
+    $pwdHit = $finalLog.Contains($env:DB_PASSWORD)
     Write-Check '13.' 'logs não contêm a senha do banco (valor não exibido)' (-not $pwdHit) "encontrada: $pwdHit"
     $secretHits = @($script:Secrets | Where-Object { -not [string]::IsNullOrEmpty($_) -and $finalLog.Contains($_) }).Count
     Write-Check '13.' "logs não contêm senhas do ADMIN e dos funcionários, senhas temporárias, tokens nem a chave do JWT ($($script:Secrets.Count) valores conferidos, não exibidos; R003-18 CA-02)" ($secretHits -eq 0) "encontrados: $secretHits"

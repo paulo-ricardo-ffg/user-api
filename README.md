@@ -25,7 +25,7 @@ notepad .env
 
 No `.env`, defina pelo menos:
 
-- `POSTGRES_USER` e `POSTGRES_PASSWORD`;
+- `DB_USERNAME` e `DB_PASSWORD` (usuário e senha do PostgreSQL, usados pelo banco e pela API);
 - `APP_SECURITY_JWT_PRIVATE_KEY`;
 - `APP_SECURITY_ADMIN_INITIAL_PASSWORD`;
 - `ADMIN_SERVER_USERNAME` e `ADMIN_SERVER_PASSWORD`;
@@ -91,7 +91,7 @@ Essa opção roda apenas o banco em container e a API no JDK local.
 ```powershell
 docker compose up -d db
 
-# Use os mesmos valores de POSTGRES_USER e POSTGRES_PASSWORD do .env.
+# Use os mesmos valores de DB_USERNAME e DB_PASSWORD do .env.
 $env:DB_USERNAME = 'userapi_local'
 $env:DB_PASSWORD = 'local-fake-pass-123'
 $keyFile = Join-Path $env:USERPROFILE 'userapi-keys\jwt-private.der'
@@ -111,8 +111,8 @@ Os valores padrão e os marcadores estão em [`.env.example`](.env.example). As 
 
 | Variável | Obrigatória | Padrão | Finalidade |
 |---|---:|---|---|
-| `POSTGRES_USER` | Sim | — | Usuário do PostgreSQL no Compose |
-| `POSTGRES_PASSWORD` | Sim | — | Senha do PostgreSQL no Compose |
+| `DB_USERNAME` | Sim | — | Usuário do PostgreSQL (banco e API) |
+| `DB_PASSWORD` | Sim | — | Senha do PostgreSQL (banco e API) |
 | `POSTGRES_DB` | Não | `user_api` | Nome do banco |
 | `APP_SECURITY_JWT_PRIVATE_KEY` | Sim | — | Chave RSA privada PKCS#8 em base64 |
 | `APP_SECURITY_ADMIN_INITIAL_PASSWORD` | Sem ADMIN | — | Senha inicial do primeiro administrador |
