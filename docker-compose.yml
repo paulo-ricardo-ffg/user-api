@@ -6,8 +6,10 @@ services:
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-user_api}
-      DB_USERNAME: ${DB_USERNAME:?defina DB_USERNAME no .env}
-      DB_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env}
+      # A imagem do PostgreSQL só reconhece POSTGRES_USER e POSTGRES_PASSWORD; os valores vêm de DB_USERNAME e
+      # DB_PASSWORD, as mesmas credenciais usadas pela API.
+      POSTGRES_USER: ${DB_USERNAME:?defina DB_USERNAME no .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env}
     volumes:
       # Até o PostgreSQL 17 os dados ficam em /var/lib/postgresql/data (na 18 o caminho mudou).
       - db-data:/var/lib/postgresql/data
@@ -16,7 +18,7 @@ services:
       - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
     healthcheck:
       # $$ evita a interpolação do Compose: o shell do container usa as próprias variáveis.
-      test: ["CMD-SHELL", "pg_isready -U $${DB_USERNAME} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
