@@ -16,12 +16,12 @@ O projeto inclui o Maven Wrapper (`mvnw.cmd`), portanto não é necessário inst
 
 ### 1. Configurar o ambiente
 
-`powershell
+```powershell
 git clone <url-do-repositorio> user-api
 Set-Location user-api
 Copy-Item .env.example .env
 notepad .env
-`
+```
 
 No `.env`, defina pelo menos:
 
